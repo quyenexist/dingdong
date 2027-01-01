@@ -11,8 +11,10 @@ export function Words({ tokens, pinyin, onBreak }: Props) {
           return <Mark key={t.at} at={t.at} onBreak={onBreak} />;
         }
         const canBreak = onBreak && i > 0 && !tokens[i - 1].is_break && /[\p{L}\p{N}]/u.test(t.text[0]);
+        const isLatin = !t.pinyin && /^\p{L}/u.test(t.text);
+        const spaced = [isLatin && tokens[i - 1]?.pinyin && "after-han", isLatin && tokens[i + 1]?.pinyin && "before-han"];
         return (
-          <span key={t.at} className="word">
+          <span key={t.at} className={["word", ...spaced].filter(Boolean).join(" ")}>
             {canBreak && (
               <span
                 className="gap"
