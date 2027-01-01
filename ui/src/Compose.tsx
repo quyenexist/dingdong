@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from "react";
+import type { Brief } from "./bindings/Brief";
 import type { ConversationView } from "./bindings/ConversationView";
 import type { LineView } from "./bindings/LineView";
 import type { Playback } from "./bindings/Playback";
 import type { Snapshot } from "./bindings/Snapshot";
 import type { Send } from "./bridge";
 import { BreakInput, insertBreak } from "./BreakInput";
-import { BreakIcon, SyncIcon } from "./Icons";
+import { BreakIcon, PenIcon, SyncIcon } from "./Icons";
 import { SpeakerIcon } from "./Speaker";
 import { SpeakerCard } from "./SpeakerCard";
 import { useStrings } from "./strings";
 import { Warnings } from "./Warnings";
 import { Words } from "./Words";
+import { Writer } from "./Writer";
 
 type Props = {
   snapshot: Snapshot;
@@ -27,16 +29,29 @@ export function Compose({ snapshot, conversation, playback, editing, setEditing,
   const [dragged, setDragged] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const list = useRef<HTMLOListElement>(null);
+  // Kept here so that closing the panel does not lose what was typed.
+  const [writerOpen, setWriterOpen] = useState(snapshot.writing !== null);
+  const [asking, setAsking] = useState(false);
+  const [brief, setBrief] = useState<Brief>({
+    topic: "",
+    language: "chinese",
+    level: "beginner",
+    speakers: speakers.length,
+    length: "short",
+  });
 
-  // Follow the script while adding lines, but not when one is deleted or edited.
+  // Follow the script while adding lines, but not when one is deleted or edited, or the whole script is replaced.
   const count = useRef(lines.length);
+  const first = useRef(lines[0]?.id);
   useEffect(() => {
-    if (lines.length > count.current) list.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
+    if (lines[0]?.id !== first.current) list.current?.scrollTo({ top: 0 });
+    else if (lines.length > count.current) list.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
     count.current = lines.length;
-  }, [lines.length]);
+    first.current = lines[0]?.id;
+  }, [lines]);
 
   return (
-    <div className="compose">
+    <div className={writerOpen ? "compose writing" : "compose"}>
       <aside className="speakers" aria-label={t.speakers}>
         {speakers.map((s, i) => (
           <SpeakerCard key={i} index={i} speaker={s} snapshot={snapshot} playback={playback} send={send} />
@@ -48,6 +63,13 @@ export function Compose({ snapshot, conversation, playback, editing, setEditing,
         )}
       </aside>
       <section className="script" aria-label={t.script}>
+        <header className="script-head">
+          <h2>{t.script}</h2>
+          <button aria-expanded={writerOpen} onClick={() => setWriterOpen(!writerOpen)}>
+            <PenIcon />
+            {t.writeWithAi}
+          </button>
+        </header>
         {lines.length > 0 && <AudioStatus snapshot={snapshot} conversation={conversation} send={send} />}
         {lines.length === 0 ? (
           <div className="empty">
@@ -84,6 +106,17 @@ export function Compose({ snapshot, conversation, playback, editing, setEditing,
         )}
         <Composer conversation={conversation} send={send} />
       </section>
+      {writerOpen && (
+        <Writer
+          snapshot={snapshot}
+          brief={brief}
+          setBrief={setBrief}
+          asking={asking}
+          setAsking={setAsking}
+          send={send}
+          onClose={() => setWriterOpen(false)}
+        />
+      )}
     </div>
   );
 }
