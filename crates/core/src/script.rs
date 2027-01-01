@@ -1,7 +1,7 @@
 //! The conversation itself and every edit that can be made to it.
 use crate::text::BREAK;
 use crate::voices;
-use crate::{Result, user};
+use crate::{Language, Result, user};
 use serde::{Deserialize, Serialize};
 
 pub const MAX_SPEAKERS: usize = 3;
@@ -35,13 +35,15 @@ pub struct Conversation {
 }
 
 impl Conversation {
-    pub fn new(id: String, title: &str) -> Self {
-        let speakers = (0..2).map(default_speaker).collect();
-        Self { id, title: title.into(), speakers, lines: vec![], next_line: 1, writing_as: 0 }
+    pub fn new(id: String, language: Language) -> Self {
+        let speakers = (0..2).map(|i| default_speaker(i, language)).collect();
+        let title = language.pick("New conversation", "Hội thoại mới").into();
+        Self { id, title, speakers, lines: vec![], next_line: 1, writing_as: 0 }
     }
 
-    pub fn sample(id: String) -> Self {
-        let mut sample = Self::new(id, "Quán cà phê");
+    pub fn sample(id: String, language: Language) -> Self {
+        let mut sample = Self::new(id, language);
+        sample.title = language.pick("At the café", "Quán cà phê").into();
         sample
             .add_text(
                 "Lan: 你好，你想喝什么？\nTom: 我想要一杯拿铁，谢谢。\nLan: 好的。你要热的还是冰的？\n\
@@ -54,26 +56,30 @@ impl Conversation {
     pub fn rename(&mut self, title: &str) -> Result<()> {
         let title = title.trim();
         if title.is_empty() {
-            return user("Tên hội thoại không được để trống");
+            return user("The conversation needs a name", "Tên hội thoại không được để trống");
         }
         self.title = title.chars().take(80).collect();
         Ok(())
     }
 
-    pub fn add_speaker(&mut self) -> Result<()> {
+    pub fn add_speaker(&mut self, language: Language) -> Result<()> {
         if self.speakers.len() == MAX_SPEAKERS {
-            return user("Tối đa 3 người nói");
+            return user("Three speakers at most", "Tối đa 3 người nói");
         }
-        self.speakers.push(default_speaker(self.speakers.len()));
+        self.speakers.push(default_speaker(self.speakers.len(), language));
         Ok(())
     }
 
     pub fn remove_speaker(&mut self, index: usize) -> Result<()> {
         if self.speakers.len() <= 1 || index >= self.speakers.len() {
-            return user("Cần ít nhất một người nói");
+            return user("At least one speaker is needed", "Cần ít nhất một người nói");
         }
         if self.lines.iter().any(|l| l.speaker == index) {
-            return user(format!("{} còn câu thoại. Hãy xóa hoặc chuyển các câu đó trước.", self.speakers[index].name));
+            let name = &self.speakers[index].name;
+            return user(
+                format!("{name} still has lines. Delete them or give them to someone else first."),
+                format!("{name} còn câu thoại. Hãy xóa hoặc chuyển các câu đó trước."),
+            );
         }
         self.speakers.remove(index);
         for line in &mut self.lines {
@@ -86,26 +92,29 @@ impl Conversation {
     pub fn update_speaker(&mut self, index: usize, mut speaker: Speaker) -> Result<()> {
         speaker.name = speaker.name.trim().chars().take(20).collect();
         if speaker.name.is_empty() || speaker.name.contains([':', '：']) {
-            return user("Tên người nói không được trống hoặc chứa dấu hai chấm");
+            return user(
+                "A speaker name cannot be empty or contain a colon",
+                "Tên người nói không được trống hoặc chứa dấu hai chấm",
+            );
         }
         let taken = self.speakers.iter().enumerate().any(|(i, s)| i != index && same_name(&s.name, &speaker.name));
         if taken {
-            return user("Tên này đã có người dùng");
+            return user("Another speaker already has this name", "Tên này đã có người dùng");
         }
         if voices::find(&speaker.voice).is_none() {
-            return user("Không có giọng này");
+            return user("This voice does not exist", "Không có giọng này");
         }
         speaker.speed = (speaker.speed.clamp(0.5, 1.5) * 100.0).round() / 100.0;
         match self.speakers.get_mut(index) {
             Some(slot) => *slot = speaker,
-            None => return user("Không có người nói này"),
+            None => return user("This speaker does not exist", "Không có người nói này"),
         }
         Ok(())
     }
 
     pub fn write_as(&mut self, index: usize) -> Result<()> {
         if index >= self.speakers.len() {
-            return user("Không có người nói này");
+            return user("This speaker does not exist", "Không có người nói này");
         }
         self.writing_as = index;
         Ok(())
@@ -115,7 +124,7 @@ impl Conversation {
     pub fn add_text(&mut self, input: &str) -> Result<()> {
         let rows: Vec<&str> = input.lines().map(str::trim).filter(|r| !r.is_empty()).collect();
         if rows.is_empty() {
-            return user("Chưa có nội dung");
+            return user("There is no text yet", "Chưa có nội dung");
         }
         let names = self.names_in(&rows)?;
         for name in names {
@@ -124,7 +133,7 @@ impl Conversation {
             let index = match unused {
                 Some(index) => index,
                 None => {
-                    self.speakers.push(default_speaker(self.speakers.len()));
+                    self.speakers.push(default_speaker(self.speakers.len(), Language::En));
                     self.speakers.len() - 1
                 }
             };
@@ -159,15 +168,21 @@ impl Conversation {
                 names.push(name.into());
             }
         }
-        let free = MAX_SPEAKERS - self.speakers.len() + (0..self.speakers.len()).filter(|&i| self.is_placeholder(i)).count();
+        let free =
+            MAX_SPEAKERS - self.speakers.len() + (0..self.speakers.len()).filter(|&i| self.is_placeholder(i)).count();
         if names.len() > free {
-            return user("Kịch bản có hơn 3 người nói. DingDong hỗ trợ tối đa 3.");
+            return user(
+                "The script has more than three speakers. DingDong supports up to three.",
+                "Kịch bản có hơn 3 người nói. DingDong hỗ trợ tối đa 3.",
+            );
         }
         Ok(names)
     }
 
     fn is_placeholder(&self, index: usize) -> bool {
-        self.speakers[index].name == default_speaker(index).name && !self.lines.iter().any(|l| l.speaker == index)
+        let name = &self.speakers[index].name;
+        let unnamed = [Language::En, Language::Vi].iter().any(|l| *name == default_speaker(index, *l).name);
+        unnamed && !self.lines.iter().any(|l| l.speaker == index)
     }
 
     fn speaker_named(&self, name: &str) -> Option<usize> {
@@ -177,14 +192,14 @@ impl Conversation {
     pub fn line_mut(&mut self, id: u32) -> Result<&mut Line> {
         match self.lines.iter_mut().find(|l| l.id == id) {
             Some(line) => Ok(line),
-            None => user("Câu này không còn nữa"),
+            None => user("This line no longer exists", "Câu này không còn nữa"),
         }
     }
 
     pub fn edit_line(&mut self, id: u32, text: &str) -> Result<()> {
         let text = clean(&text.replace('\n', " "));
         if text.is_empty() {
-            return user("Câu thoại không được để trống");
+            return user("A line cannot be empty", "Câu thoại không được để trống");
         }
         self.line_mut(id)?.text = text;
         Ok(())
@@ -192,7 +207,7 @@ impl Conversation {
 
     pub fn set_line_speaker(&mut self, id: u32, speaker: usize) -> Result<()> {
         if speaker >= self.speakers.len() {
-            return user("Không có người nói này");
+            return user("This speaker does not exist", "Không có người nói này");
         }
         self.line_mut(id)?.speaker = speaker;
         Ok(())
@@ -204,7 +219,9 @@ impl Conversation {
 
     /// Move a line so that it ends up at `to`.
     pub fn move_line(&mut self, id: u32, to: usize) -> Result<()> {
-        let Some(from) = self.lines.iter().position(|l| l.id == id) else { return user("Câu này không còn nữa") };
+        let Some(from) = self.lines.iter().position(|l| l.id == id) else {
+            return user("This line no longer exists", "Câu này không còn nữa");
+        };
         let line = self.lines.remove(from);
         self.lines.insert(to.min(self.lines.len()), line);
         Ok(())
@@ -229,8 +246,9 @@ impl Conversation {
     }
 }
 
-fn default_speaker(index: usize) -> Speaker {
-    Speaker { name: format!("Người {}", index + 1), voice: DEFAULT_VOICES[index].into(), speed: DEFAULT_SPEED }
+fn default_speaker(index: usize, language: Language) -> Speaker {
+    let name = format!("{} {}", language.pick("Speaker", "Người"), index + 1);
+    Speaker { name, voice: DEFAULT_VOICES[index].into(), speed: DEFAULT_SPEED }
 }
 
 fn same_name(a: &str, b: &str) -> bool {
@@ -240,7 +258,8 @@ fn same_name(a: &str, b: &str) -> bool {
 fn split_name(row: &str) -> Option<(&str, &str)> {
     let (name, text) = row.split_once([':', '：'])?;
     let name = name.trim();
-    let plausible = !name.is_empty() && name.chars().count() <= 20 && !name.contains(|c: char| "，。！？,.!?".contains(c));
+    let plausible =
+        !name.is_empty() && name.chars().count() <= 20 && !name.contains(|c: char| "，。！？,.!?".contains(c));
     plausible.then_some((name, text.trim()))
 }
 
@@ -253,7 +272,7 @@ mod tests {
     use super::*;
 
     fn blank() -> Conversation {
-        Conversation::new("t".into(), "T")
+        Conversation::new("t".into(), Language::En)
     }
 
     #[test]
@@ -281,14 +300,14 @@ mod tests {
         let mut c = blank();
         c.add_text("时间：三点").unwrap();
         assert_eq!(c.lines[0].text, "时间：三点");
-        c.add_text("Người 1: 好").unwrap();
+        c.add_text("Speaker 1: 好").unwrap();
         assert_eq!((c.lines[1].speaker, c.lines[1].text.as_str()), (0, "好"));
     }
 
     #[test]
     fn speaker_with_lines_cannot_be_removed() {
         let mut c = blank();
-        c.add_speaker().unwrap();
+        c.add_speaker(Language::En).unwrap();
         c.write_as(2).unwrap();
         c.add_text("好").unwrap();
         assert!(c.remove_speaker(2).is_err());

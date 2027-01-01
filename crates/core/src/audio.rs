@@ -1,5 +1,5 @@
 //! Joins synthesized chunks into clips and clips into a conversation.
-use crate::{Error, Result, user};
+use crate::{Result, user};
 use std::path::Path;
 use std::process::Command;
 
@@ -99,9 +99,10 @@ pub fn export(path: &Path, samples: &[f32]) -> Result<()> {
             if output.status.success() {
                 return Ok(());
             }
-            Err(Error::User(format!("Không tạo được file M4A: {}", String::from_utf8_lossy(&output.stderr).trim())))
+            let reason = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            user(format!("The M4A file could not be made: {reason}"), format!("Không tạo được file M4A: {reason}"))
         }
-        _ => user("Chỉ xuất được file .wav hoặc .m4a"),
+        _ => user("Only .wav and .m4a files can be exported", "Chỉ xuất được file .wav hoặc .m4a"),
     }
 }
 

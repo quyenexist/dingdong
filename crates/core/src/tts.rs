@@ -1,7 +1,5 @@
 use crate::{Error, Result, audio, lexicon::Lexicon, text, user, voices::Voice};
-use sherpa_onnx::{
-    GenerationConfig, OfflineTts, OfflineTtsConfig, OfflineTtsKokoroModelConfig, OfflineTtsModelConfig,
-};
+use sherpa_onnx::{GenerationConfig, OfflineTts, OfflineTtsConfig, OfflineTtsKokoroModelConfig, OfflineTtsModelConfig};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -30,12 +28,22 @@ impl Engine {
         };
         match OfflineTts::create(&config) {
             Some(tts) if tts.sample_rate() == audio::SAMPLE_RATE as i32 => Ok(Self(tts)),
-            _ => user("Không mở được model giọng. Hãy xóa và tải lại trong Cài đặt."),
+            _ => user(
+                "The voice model could not be opened. Delete it and download it again in Settings.",
+                "Không mở được model giọng. Hãy xóa và tải lại trong Cài đặt.",
+            ),
         }
     }
 
     /// Read one line of the script.
-    pub fn speak(&self, line: &str, voice: &Voice, speed: f32, lexicon: &Lexicon, cancel: &AtomicBool) -> Result<Vec<f32>> {
+    pub fn speak(
+        &self,
+        line: &str,
+        voice: &Voice,
+        speed: f32,
+        lexicon: &Lexicon,
+        cancel: &AtomicBool,
+    ) -> Result<Vec<f32>> {
         let chunks = text::chunks(line);
         let mut out: Vec<f32> = vec![];
         let mut pause = 0.0;
@@ -53,7 +61,7 @@ impl Engine {
             pause = chunk.pause;
         }
         if out.is_empty() {
-            return user("Câu này không có chữ nào đọc được");
+            return user("This line has nothing that can be read", "Câu này không có chữ nào đọc được");
         }
         audio::level(&mut out);
         Ok(out)
@@ -70,7 +78,7 @@ impl Engine {
         };
         match self.0.generate_with_config("", &config, None::<fn(&[f32], f32) -> bool>) {
             Some(audio) if !audio.samples().is_empty() => Ok(audio.samples().to_vec()),
-            _ => user("Model không đọc được câu này"),
+            _ => user("The model could not read this line", "Model không đọc được câu này"),
         }
     }
 }

@@ -8,6 +8,10 @@ export type ConversationView = { id: string, title: string, speakers: Array<Spea
  */
 pending: number, 
 /**
+ * Lines with audio that nobody has listened to yet. Always 0 without the listening model.
+ */
+unchecked: number, 
+/**
  * Length of everything that can be played now, in seconds.
  */
 duration: number, };

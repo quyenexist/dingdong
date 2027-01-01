@@ -110,7 +110,7 @@ fn run(receiver: &Receiver<Command>, report: &impl Fn(Option<Progress>), fail: &
 
 /// Opened per play, so a newly connected headset is used right away.
 fn open(name: String, samples: Arc<Vec<f32>>, from: f32, playing: bool) -> Result<Track, String> {
-    let mut device = DeviceSinkBuilder::open_default_sink().map_err(|e| format!("Không mở được loa: {e}"))?;
+    let mut device = DeviceSinkBuilder::open_default_sink().map_err(|e| e.to_string())?;
     device.log_on_drop(false);
     let output = Output::connect_new(device.mixer());
     if !playing {

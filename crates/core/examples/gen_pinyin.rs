@@ -5,19 +5,68 @@ use pinyin::{Pinyin, ToPinyin, ToPinyinMulti};
 use std::collections::HashMap;
 
 const INITIALS: [(&str, &str); 22] = [
-    ("p", "b"), ("pʰ", "p"), ("m", "m"), ("f", "f"), ("t", "d"), ("tʰ", "t"), ("n", "n"), ("l", "l"), ("k", "g"),
-    ("kʰ", "k"), ("x", "h"), ("ʨ", "j"), ("ʨʰ", "q"), ("ɕ", "x"), ("ꭧ", "zh"), ("ꭧʰ", "ch"), ("ʂ", "sh"), ("ɻ", "r"),
-    ("ʦ", "z"), ("ʦʰ", "c"), ("s", "s"), ("", ""),
+    ("p", "b"),
+    ("pʰ", "p"),
+    ("m", "m"),
+    ("f", "f"),
+    ("t", "d"),
+    ("tʰ", "t"),
+    ("n", "n"),
+    ("l", "l"),
+    ("k", "g"),
+    ("kʰ", "k"),
+    ("x", "h"),
+    ("ʨ", "j"),
+    ("ʨʰ", "q"),
+    ("ɕ", "x"),
+    ("ꭧ", "zh"),
+    ("ꭧʰ", "ch"),
+    ("ʂ", "sh"),
+    ("ɻ", "r"),
+    ("ʦ", "z"),
+    ("ʦʰ", "c"),
+    ("s", "s"),
+    ("", ""),
 ];
 /// IPA, spelling after an initial, spelling alone.
 const FINALS: [(&str, &str, &str); 37] = [
-    ("a", "a", "a"), ("ai", "ai", "ai"), ("au", "ao", "ao"), ("an", "an", "an"), ("aŋ", "ang", "ang"), ("ei", "ei", "ei"),
-    ("ən", "en", "en"), ("əŋ", "eng", "eng"), ("ou", "ou", "ou"), ("wo", "uo", "wo"), ("ɤ", "e", "e"), ("i", "i", "yi"),
-    ("in", "in", "yin"), ("iŋ", "ing", "ying"), ("ja", "ia", "ya"), ("jau", "iao", "yao"), ("jaŋ", "iang", "yang"),
-    ("je", "ie", "ye"), ("jou", "iu", "you"), ("jɛn", "ian", "yan"), ("jʊŋ", "iong", "yong"), ("u", "u", "wu"),
-    ("wa", "ua", "wa"), ("wai", "uai", "wai"), ("wan", "uan", "wan"), ("waŋ", "uang", "wang"), ("wei", "ui", "wei"),
-    ("wən", "un", "wen"), ("wəŋ", "", "weng"), ("ʊŋ", "ong", ""), ("y", "ü", "yu"), ("yn", "ün", "yun"), ("ɥe", "üe", "yue"),
-    ("ɥɛn", "üan", "yuan"), ("ɨ", "i", ""), ("ɔ", "o", "o"), ("ɚ", "", "er"),
+    ("a", "a", "a"),
+    ("ai", "ai", "ai"),
+    ("au", "ao", "ao"),
+    ("an", "an", "an"),
+    ("aŋ", "ang", "ang"),
+    ("ei", "ei", "ei"),
+    ("ən", "en", "en"),
+    ("əŋ", "eng", "eng"),
+    ("ou", "ou", "ou"),
+    ("wo", "uo", "wo"),
+    ("ɤ", "e", "e"),
+    ("i", "i", "yi"),
+    ("in", "in", "yin"),
+    ("iŋ", "ing", "ying"),
+    ("ja", "ia", "ya"),
+    ("jau", "iao", "yao"),
+    ("jaŋ", "iang", "yang"),
+    ("je", "ie", "ye"),
+    ("jou", "iu", "you"),
+    ("jɛn", "ian", "yan"),
+    ("jʊŋ", "iong", "yong"),
+    ("u", "u", "wu"),
+    ("wa", "ua", "wa"),
+    ("wai", "uai", "wai"),
+    ("wan", "uan", "wan"),
+    ("waŋ", "uang", "wang"),
+    ("wei", "ui", "wei"),
+    ("wən", "un", "wen"),
+    ("wəŋ", "", "weng"),
+    ("ʊŋ", "ong", ""),
+    ("y", "ü", "yu"),
+    ("yn", "ün", "yun"),
+    ("ɥe", "üe", "yue"),
+    ("ɥɛn", "üan", "yuan"),
+    ("ɨ", "i", ""),
+    ("ɔ", "o", "o"),
+    ("ɚ", "", "er"),
 ];
 
 /// Toneless IPA to toneless pinyin.
@@ -85,7 +134,9 @@ fn main() {
             Some(_) => {}
             None => {
                 failed += 1;
-                if chars.len() > 1 && failed < 3000 { eprintln!("no match: {line}"); }
+                if chars.len() > 1 && failed < 3000 {
+                    eprintln!("no match: {line}");
+                }
             }
         }
     }

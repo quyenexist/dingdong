@@ -12,7 +12,8 @@ fn main() {
         println!("{:?}", chunks(line).iter().map(|c| (c.text.clone(), lexicon.phonemes(&c.text))).collect::<Vec<_>>());
         for voice in &args[4..] {
             let start = Instant::now();
-            let clip = engine.speak(line, voices::find(voice).unwrap(), 0.85, &lexicon, &AtomicBool::new(false)).unwrap();
+            let clip =
+                engine.speak(line, voices::find(voice).unwrap(), 0.85, &lexicon, &AtomicBool::new(false)).unwrap();
             println!("  {voice} {:.2}s in {:.2}s", audio::seconds(clip.len()), start.elapsed().as_secs_f32());
             audio::write_wav(&Path::new(&args[3]).join(format!("{i:02}-{voice}.wav")), &clip).unwrap();
         }

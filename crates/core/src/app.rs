@@ -1,13 +1,14 @@
 //! Application state. The UI sends an [`Action`] and draws the [`Snapshot`] it gets back.
 use crate::lexicon::Lexicon;
-use crate::model::{self, ModelStatus};
+use crate::listen::{Check, Listener};
+use crate::model::{self, Model, ModelStatus};
 use crate::pinyin::{Token, tokens};
 use crate::player::{Player, Progress};
 use crate::script::{Conversation, Speaker};
 use crate::store::{Settings, Store, clip_key};
 use crate::tts::Engine;
 use crate::voices::{self, VOICES, Voice};
-use crate::{Error, Result, audio, user};
+use crate::{Error, Language, Result, audio, user};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -22,33 +23,84 @@ use ts_rs::TS;
 pub enum Action {
     Refresh,
     NewConversation,
-    OpenConversation { id: String },
-    RenameConversation { title: String },
-    DeleteConversation { id: String },
+    OpenConversation {
+        id: String,
+    },
+    RenameConversation {
+        title: String,
+    },
+    DeleteConversation {
+        id: String,
+    },
     AddSpeaker,
-    RemoveSpeaker { index: usize },
-    UpdateSpeaker { index: usize, name: String, voice: String, speed: f32 },
-    WriteAs { index: usize },
-    AddText { text: String },
-    EditLine { id: u32, text: String },
-    SetLineSpeaker { id: u32, speaker: usize },
-    RemoveLine { id: u32 },
-    MoveLine { id: u32, to: usize },
-    ToggleBreak { id: u32, at: usize },
+    RemoveSpeaker {
+        index: usize,
+    },
+    UpdateSpeaker {
+        index: usize,
+        name: String,
+        voice: String,
+        speed: f32,
+    },
+    WriteAs {
+        index: usize,
+    },
+    AddText {
+        text: String,
+    },
+    EditLine {
+        id: u32,
+        text: String,
+    },
+    SetLineSpeaker {
+        id: u32,
+        speaker: usize,
+    },
+    RemoveLine {
+        id: u32,
+    },
+    MoveLine {
+        id: u32,
+        to: usize,
+    },
+    ToggleBreak {
+        id: u32,
+        at: usize,
+    },
     Generate,
     CancelGenerate,
     /// Play the conversation, from one line when given.
-    Play { line: Option<u32> },
-    PreviewVoice { voice: String, speed: f32 },
+    Play {
+        line: Option<u32>,
+    },
+    PreviewVoice {
+        voice: String,
+        speed: f32,
+    },
     Pause,
     Resume,
-    Seek { to: f32 },
+    Seek {
+        to: f32,
+    },
     Stop,
-    DownloadModel,
-    CancelDownload,
-    DeleteModel,
-    SetPinyin { show: bool },
-    SetTurnPause { seconds: f32 },
+    DownloadModel {
+        model: Model,
+    },
+    CancelDownload {
+        model: Model,
+    },
+    DeleteModel {
+        model: Model,
+    },
+    SetLanguage {
+        language: Language,
+    },
+    SetPinyin {
+        show: bool,
+    },
+    SetTurnPause {
+        seconds: f32,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -58,12 +110,20 @@ pub struct Snapshot {
     pub conversations: Vec<Summary>,
     pub current: Option<ConversationView>,
     pub voices: Vec<Voice>,
-    pub model: ModelStatus,
-    pub model_megabytes: u32,
+    pub voice_model: ModelView,
+    pub listener_model: ModelView,
     pub generating: Option<Generating>,
     /// Voice whose sample is being prepared.
     pub preparing_voice: Option<String>,
     pub settings: Settings,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct ModelView {
+    pub model: Model,
+    pub status: ModelStatus,
+    pub megabytes: u32,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -84,6 +144,8 @@ pub struct ConversationView {
     pub writing_as: usize,
     /// Lines that still need audio.
     pub pending: usize,
+    /// Lines with audio that nobody has listened to yet. Always 0 without the listening model.
+    pub unchecked: usize,
     /// Length of everything that can be played now, in seconds.
     pub duration: f32,
 }
@@ -108,6 +170,8 @@ pub struct LineView {
     pub error: Option<String>,
     /// Words that will be read letter by letter.
     pub unknown: Vec<String>,
+    /// Result of listening to the finished audio.
+    pub check: Option<Check>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -151,7 +215,33 @@ impl Speak for Engine {
     }
 }
 
-type Load = Box<dyn Fn(&Path) -> Result<Box<dyn Speak>> + Send + Sync>;
+/// What listens to the sound afterwards. Replaced by a fake in tests.
+pub trait Hear {
+    fn check(&self, line: &str, samples: &[f32]) -> Check;
+}
+
+impl Hear for Listener {
+    fn check(&self, line: &str, samples: &[f32]) -> Check {
+        Self::check(self, line, samples)
+    }
+}
+
+struct Loaders {
+    speak: fn(&Path) -> Result<Box<dyn Speak>>,
+    hear: fn(&Path) -> Result<Box<dyn Hear>>,
+}
+
+const MODELS: Loaders =
+    Loaders { speak: |dir| Ok(Box::new(Engine::load(dir)?)), hear: |dir| Ok(Box::new(Listener::load(dir)?)) };
+
+/// One line to work on: make its audio, listen to it, or both.
+struct Job {
+    key: String,
+    text: String,
+    speaker: Speaker,
+    make: bool,
+}
+
 /// Line ids with the second each one starts at.
 type Starts = Vec<(u32, f32)>;
 type Emit = Arc<dyn Fn(Event) + Send + Sync>;
@@ -159,12 +249,14 @@ type Emit = Arc<dyn Fn(Event) + Send + Sync>;
 struct State {
     settings: Settings,
     conversations: Vec<Conversation>,
-    model: ModelStatus,
+    voice_model: ModelStatus,
+    listener_model: ModelStatus,
     lexicon: Arc<Lexicon>,
     generating: Option<Generating>,
     preparing_voice: Option<String>,
     errors: HashMap<String, String>,
     clip_seconds: HashMap<String, f32>,
+    checks: HashMap<String, Check>,
 }
 
 /// What is loaded in the player: a voice sample, or lines with their start times.
@@ -176,14 +268,15 @@ struct NowPlaying {
 
 struct Shared {
     store: Store,
-    state: Mutex<State>,
+    state: Arc<Mutex<State>>,
     engine: Mutex<Option<Box<dyn Speak>>>,
-    load: Load,
+    load: Loaders,
     now_playing: Arc<Mutex<HashMap<String, NowPlaying>>>,
     player: Player,
     tracks: AtomicU64,
     cancel_generate: AtomicBool,
-    cancel_download: AtomicBool,
+    cancel_voice_download: AtomicBool,
+    cancel_listener_download: AtomicBool,
     emit: Emit,
 }
 
@@ -197,15 +290,15 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl App {
     pub fn open(data: &Path, cache: &Path, emit: Emit) -> Result<Self> {
-        Self::open_with(data, cache, emit, Box::new(|dir| Ok(Box::new(Engine::load(dir)?) as Box<dyn Speak>)))
+        Self::open_with(data, cache, emit, MODELS)
     }
 
-    fn open_with(data: &Path, cache: &Path, emit: Emit, load: Load) -> Result<Self> {
+    fn open_with(data: &Path, cache: &Path, emit: Emit, load: Loaders) -> Result<Self> {
         let store = Store::open(data, cache)?;
         let mut settings = store.load_settings();
         let mut conversations = store.load_conversations()?;
         if conversations.is_empty() {
-            conversations.push(Conversation::sample(new_id(&[])));
+            conversations.push(Conversation::sample(new_id(&[]), settings.language));
             store.save(&conversations[0])?;
         }
         if !conversations.iter().any(|c| Some(&c.id) == settings.current.as_ref()) {
@@ -217,34 +310,51 @@ impl App {
             .collect();
         store.sweep(&used)?;
 
-        let model_dir = store.model_dir();
-        let installed = model::is_installed(&model_dir);
-        let state = State {
+        let status = |model: Model| match model.is_installed(&store.model_dir(model)) {
+            true => ModelStatus::Ready,
+            false => ModelStatus::Missing,
+        };
+        let (voice_model, listener_model) = (status(Model::Voice), status(Model::Listener));
+        let lexicon = match voice_model {
+            ModelStatus::Ready => Lexicon::load(&store.model_dir(Model::Voice))?,
+            _ => Lexicon::default(),
+        };
+        let state = Arc::new(Mutex::new(State {
             settings,
             conversations,
-            model: if installed { ModelStatus::Ready } else { ModelStatus::Missing },
-            lexicon: Arc::new(if installed { Lexicon::load(&model_dir)? } else { Lexicon::default() }),
+            voice_model,
+            listener_model,
+            lexicon: Arc::new(lexicon),
             generating: None,
             preparing_voice: None,
             errors: HashMap::new(),
             clip_seconds: HashMap::new(),
-        };
+            checks: HashMap::new(),
+        }));
         let now_playing = Arc::new(Mutex::new(HashMap::new()));
-        let (tracks, report, fail) = (now_playing.clone(), emit.clone(), emit.clone());
+        let (tracks, report, fail, shown) = (now_playing.clone(), emit.clone(), emit.clone(), state.clone());
         let player = Player::new(
             move |progress| report(Event::Playback(progress.map(|p| locate(&lock(&tracks), p)))),
-            move |message| fail(Event::Error(message)),
+            move |reason| {
+                let problem = lock(&shown)
+                    .settings
+                    .language
+                    .pick("The speaker could not be opened", "Không mở được loa")
+                    .to_string();
+                fail(Event::Error(format!("{problem}: {reason}")));
+            },
         );
         Ok(Self(Arc::new(Shared {
             store,
-            state: Mutex::new(state),
+            state,
             engine: Mutex::new(None),
             load,
             now_playing,
             player,
             tracks: AtomicU64::new(0),
             cancel_generate: AtomicBool::new(false),
-            cancel_download: AtomicBool::new(false),
+            cancel_voice_download: AtomicBool::new(false),
+            cancel_listener_download: AtomicBool::new(false),
             emit,
         })))
     }
@@ -256,7 +366,7 @@ impl App {
             Action::NewConversation => {
                 let mut state = lock(&shared.state);
                 let id = new_id(&state.conversations);
-                let conversation = Conversation::new(id.clone(), "Hội thoại mới");
+                let conversation = Conversation::new(id.clone(), state.settings.language);
                 shared.store.save(&conversation)?;
                 state.conversations.insert(0, conversation);
                 shared.select(&mut state, id)?;
@@ -264,7 +374,10 @@ impl App {
             Action::OpenConversation { id } => shared.select(&mut lock(&shared.state), id)?,
             Action::DeleteConversation { id } => self.delete(&id)?,
             Action::RenameConversation { title } => self.edit(|c| c.rename(&title))?,
-            Action::AddSpeaker => self.edit(Conversation::add_speaker)?,
+            Action::AddSpeaker => {
+                let language = self.language();
+                self.edit(|c| c.add_speaker(language))?;
+            }
             Action::RemoveSpeaker { index } => self.edit(|c| c.remove_speaker(index))?,
             Action::UpdateSpeaker { index, name, voice, speed } => {
                 self.edit(|c| c.update_speaker(index, Speaker { name, voice, speed }))?;
@@ -287,9 +400,14 @@ impl App {
             Action::Resume => shared.player.resume(),
             Action::Seek { to } => shared.player.seek(to),
             Action::Stop => shared.player.stop(),
-            Action::DownloadModel => self.download_model()?,
-            Action::CancelDownload => shared.cancel_download.store(true, Ordering::Relaxed),
-            Action::DeleteModel => self.delete_model()?,
+            Action::DownloadModel { model } => self.download_model(model),
+            Action::CancelDownload { model } => shared.cancel_download(model).store(true, Ordering::Relaxed),
+            Action::DeleteModel { model } => self.delete_model(model)?,
+            Action::SetLanguage { language } => {
+                let mut state = lock(&shared.state);
+                state.settings.language = language;
+                shared.store.save_settings(&state.settings)?;
+            }
             Action::SetPinyin { show } => {
                 let mut state = lock(&shared.state);
                 state.settings.show_pinyin = show;
@@ -311,6 +429,10 @@ impl App {
         audio::export(path, &samples)
     }
 
+    pub fn language(&self) -> Language {
+        lock(&self.0.state).settings.language
+    }
+
     pub fn current_title(&self) -> Option<String> {
         lock(&self.0.state).current().map(|c| c.title.clone())
     }
@@ -318,7 +440,9 @@ impl App {
     /// Change the open conversation and save it. A failed edit changes nothing.
     fn edit(&self, change: impl FnOnce(&mut Conversation) -> Result<()>) -> Result<()> {
         let mut state = lock(&self.0.state);
-        let Some(index) = state.current_index() else { return user("Chưa mở hội thoại nào") };
+        let Some(index) = state.current_index() else {
+            return user("No conversation is open", "Chưa mở hội thoại nào");
+        };
         let mut edited = state.conversations[index].clone();
         change(&mut edited)?;
         self.0.store.save(&edited)?;
@@ -342,23 +466,28 @@ impl App {
         let shared = &self.0;
         let (conversation, jobs) = {
             let mut state = lock(&shared.state);
-            if state.model != ModelStatus::Ready {
-                return user("Chưa có model giọng. Hãy tải model trước.");
+            if state.voice_model != ModelStatus::Ready {
+                return user("Download the voice model first.", "Chưa có model giọng. Hãy tải model trước.");
             }
             if state.generating.is_some() {
                 return Ok(());
             }
-            let Some(current) = state.current().cloned() else { return user("Chưa mở hội thoại nào") };
+            let Some(current) = state.current().cloned() else {
+                return user("No conversation is open", "Chưa mở hội thoại nào");
+            };
             if current.lines.is_empty() {
-                return user("Chưa có câu thoại nào");
+                return user("There are no lines yet", "Chưa có câu thoại nào");
             }
-            let mut jobs: Vec<(String, String, Speaker)> = vec![];
+            let listening = state.listener_model == ModelStatus::Ready;
+            let mut jobs: Vec<Job> = vec![];
             for line in &current.lines {
                 let speaker = &current.speakers[line.speaker];
                 let key = clip_key(&line.text, speaker);
                 state.errors.remove(&key);
-                if state.seconds(&shared.store, &key).is_none() && !jobs.iter().any(|j| j.0 == key) {
-                    jobs.push((key, line.text.clone(), speaker.clone()));
+                let make = state.seconds(&shared.store, &key).is_none();
+                let check = listening && state.check(&shared.store, &key).is_none();
+                if (make || check) && !jobs.iter().any(|j| j.key == key) {
+                    jobs.push(Job { key, text: line.text.clone(), speaker: speaker.clone(), make });
                 }
             }
             if !jobs.is_empty() {
@@ -375,18 +504,23 @@ impl App {
         let app = self.clone();
         std::thread::spawn(move || {
             let shared = &app.0;
-            let (mut made, mut stopped) = (0, false);
-            for (key, text, speaker) in jobs {
-                let result = shared.make_clip(&key, &text, &speaker, &shared.cancel_generate);
+            // Opened for this run only: it takes half a second to load and a lot of memory to keep.
+            let listening = lock(&shared.state).listener_model == ModelStatus::Ready;
+            let hear = listening.then(|| (shared.load.hear)(&shared.store.model_dir(Model::Listener)));
+            let hear = hear.and_then(|loaded| loaded.map_err(|e| shared.complain(&e)).ok());
+            let (mut done, mut stopped) = (0, false);
+            for job in jobs {
+                let result = shared.run(&job, hear.as_deref());
                 let mut state = lock(&shared.state);
                 match result {
-                    Ok(_) => made += 1,
+                    Ok(()) => done += 1,
                     Err(Error::Cancelled) => {
                         stopped = true;
                         break;
                     }
                     Err(e) => {
-                        state.errors.insert(key, e.to_string());
+                        let message = e.text(state.settings.language);
+                        state.errors.insert(job.key, message);
                     }
                 }
                 if let Some(generating) = &mut state.generating {
@@ -397,7 +531,7 @@ impl App {
             }
             lock(&shared.state).generating = None;
             shared.publish();
-            if made > 0 && !stopped {
+            if done > 0 && !stopped {
                 (shared.emit)(Event::Generated(conversation));
             }
         });
@@ -412,22 +546,26 @@ impl App {
     }
 
     fn preview(&self, id: String, speed: f32) -> Result<()> {
-        let Some(voice) = voices::find(&id) else { return user("Không có giọng này") };
+        let Some(voice) = voices::find(&id) else {
+            return user("This voice does not exist", "Không có giọng này");
+        };
         {
             let mut state = lock(&self.0.state);
-            if state.model != ModelStatus::Ready {
-                return user("Chưa có model giọng. Hãy tải model trước.");
+            if state.voice_model != ModelStatus::Ready {
+                return user("Download the voice model first.", "Chưa có model giọng. Hãy tải model trước.");
             }
             state.preparing_voice = Some(id.clone());
         }
-        let text = if voice.lang == "zh" { "你好，很高兴认识你。" } else { "Hi there, it's nice to meet you." };
+        let text =
+            if voice.lang == "zh" { "你好，很高兴认识你。" } else { "Hi there, it's nice to meet you." };
         let speaker = Speaker { name: String::new(), voice: id.clone(), speed: speed.clamp(0.5, 1.5) };
         let app = self.clone();
         std::thread::spawn(move || {
             let shared = &app.0;
             let key = clip_key(text, &speaker);
             let path = shared.store.clip(&key);
-            let made = if path.exists() { Ok(()) } else { shared.make_clip(&key, text, &speaker, &AtomicBool::new(false)) };
+            let made =
+                if path.exists() { Ok(()) } else { shared.make_clip(&key, text, &speaker, &AtomicBool::new(false)) };
             let samples = made.and_then(|()| audio::read_wav(&path));
             {
                 // The user may have asked for another voice meanwhile; only the last one plays.
@@ -439,44 +577,50 @@ impl App {
             }
             match samples {
                 Ok(samples) => shared.start_track(NowPlaying { voice: Some(id), starts: vec![] }, samples, 0.0),
-                Err(e) => (shared.emit)(Event::Error(e.to_string())),
+                Err(e) => shared.complain(&e),
             }
             shared.publish();
         });
         Ok(())
     }
 
-    fn download_model(&self) -> Result<()> {
+    fn download_model(&self, model: Model) {
         {
             let mut state = lock(&self.0.state);
-            if matches!(state.model, ModelStatus::Ready | ModelStatus::Downloading { .. } | ModelStatus::Checking) {
-                return Ok(());
+            let status = state.status(model);
+            if matches!(status, ModelStatus::Ready | ModelStatus::Downloading { .. } | ModelStatus::Checking) {
+                return;
             }
-            state.model = ModelStatus::Downloading { percent: 0 };
+            *status = ModelStatus::Downloading { percent: 0 };
         }
-        self.0.cancel_download.store(false, Ordering::Relaxed);
+        self.0.cancel_download(model).store(false, Ordering::Relaxed);
         let app = self.clone();
         std::thread::spawn(move || {
             let shared = &app.0;
-            let status = match shared.install() {
+            let status = match shared.install(model) {
                 Ok(()) => ModelStatus::Ready,
                 Err(Error::Cancelled) => ModelStatus::Missing,
-                Err(e) => ModelStatus::Failed { message: e.to_string() },
+                Err(e) => ModelStatus::Failed { message: e.text(app.language()) },
             };
-            shared.set_model(status);
+            shared.set_model(model, status);
         });
-        Ok(())
     }
 
-    fn delete_model(&self) -> Result<()> {
+    fn delete_model(&self, model: Model) -> Result<()> {
         let mut state = lock(&self.0.state);
-        if state.generating.is_some() || matches!(state.model, ModelStatus::Downloading { .. } | ModelStatus::Checking) {
-            return user("Model đang được dùng. Hãy đợi xong rồi xóa.");
+        let loading = matches!(state.status(model), ModelStatus::Downloading { .. } | ModelStatus::Checking);
+        if loading || state.generating.is_some() {
+            return user(
+                "The model is in use. Wait until it is done, then delete it.",
+                "Model đang được dùng. Hãy đợi xong rồi xóa.",
+            );
         }
-        *lock(&self.0.engine) = None;
-        model::remove(&self.0.store.model_dir())?;
-        state.model = ModelStatus::Missing;
-        state.lexicon = Arc::default();
+        if model == Model::Voice {
+            *lock(&self.0.engine) = None;
+            state.lexicon = Arc::default();
+        }
+        model::remove(&self.0.store.model_dir(model))?;
+        *state.status(model) = ModelStatus::Missing;
         Ok(())
     }
 }
@@ -491,7 +635,7 @@ impl Shared {
 
     fn select(&self, state: &mut State, id: String) -> Result<()> {
         if !state.conversations.iter().any(|c| c.id == id) {
-            return user("Hội thoại này không còn nữa");
+            return user("This conversation no longer exists", "Hội thoại này không còn nữa");
         }
         if state.settings.current.as_ref() != Some(&id) {
             self.player.stop();
@@ -501,33 +645,69 @@ impl Shared {
         Ok(())
     }
 
-    fn set_model(&self, status: ModelStatus) {
-        lock(&self.state).model = status;
+    fn complain(&self, error: &Error) {
+        let message = error.text(lock(&self.state).settings.language);
+        (self.emit)(Event::Error(message));
+    }
+
+    fn cancel_download(&self, model: Model) -> &AtomicBool {
+        match model {
+            Model::Voice => &self.cancel_voice_download,
+            Model::Listener => &self.cancel_listener_download,
+        }
+    }
+
+    fn set_model(&self, model: Model, status: ModelStatus) {
+        *lock(&self.state).status(model) = status;
         self.publish();
     }
 
-    fn install(&self) -> Result<()> {
-        let dir = self.store.model_dir();
-        model::download(&dir, &self.cancel_download, |percent| self.set_model(ModelStatus::Downloading { percent }))?;
-        self.set_model(ModelStatus::Checking);
+    fn install(&self, model: Model) -> Result<()> {
+        let dir = self.store.model_dir(model);
+        model.download(&dir, self.cancel_download(model), |percent| {
+            self.set_model(model, ModelStatus::Downloading { percent });
+        })?;
+        self.set_model(model, ModelStatus::Checking);
+        if model == Model::Listener {
+            (self.load.hear)(&dir)?;
+            return Ok(());
+        }
         let lexicon = Arc::new(Lexicon::load(&dir)?);
-        let engine = (self.load)(&dir)?;
+        let engine = (self.load.speak)(&dir)?;
         engine.speak("你好。Hello.", &VOICES[0], 1.0, &lexicon, &AtomicBool::new(false))?;
         *lock(&self.engine) = Some(engine);
         lock(&self.state).lexicon = lexicon;
         Ok(())
     }
 
+    fn run(&self, job: &Job, hear: Option<&dyn Hear>) -> Result<()> {
+        if self.cancel_generate.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        if job.make {
+            self.make_clip(&job.key, &job.text, &job.speaker, &self.cancel_generate)?;
+        }
+        if let Some(hear) = hear {
+            let check = hear.check(&job.text, &audio::read_wav(&self.store.clip(&job.key))?);
+            self.store.save_check(&job.key, &check)?;
+        }
+        Ok(())
+    }
+
     /// Synthesize one line and keep it on disk.
     fn make_clip(&self, key: &str, text: &str, speaker: &Speaker, cancel: &AtomicBool) -> Result<()> {
-        let Some(voice) = voices::find(&speaker.voice) else { return user("Giọng của người nói này không còn") };
+        let Some(voice) = voices::find(&speaker.voice) else {
+            return user("This speaker's voice no longer exists", "Giọng của người nói này không còn");
+        };
         let lexicon = lock(&self.state).lexicon.clone();
         let samples = {
             let mut engine = lock(&self.engine);
             if engine.is_none() {
-                *engine = Some((self.load)(&self.store.model_dir())?);
+                *engine = Some((self.load.speak)(&self.store.model_dir(Model::Voice))?);
             }
-            let Some(engine) = engine.as_ref() else { return user("Model giọng chưa sẵn sàng") };
+            let Some(engine) = engine.as_ref() else {
+                return user("The voice model is not ready", "Model giọng chưa sẵn sàng");
+            };
             engine.speak(text, voice, speaker.speed, &lexicon, cancel)?
         };
         audio::write_wav(&self.store.clip(key), &samples)
@@ -537,13 +717,15 @@ impl Shared {
     fn mix(&self) -> Result<(Vec<f32>, Starts)> {
         let (keys, pause) = {
             let mut state = lock(&self.state);
-            let Some(current) = state.current().cloned() else { return user("Chưa mở hội thoại nào") };
+            let Some(current) = state.current().cloned() else {
+                return user("No conversation is open", "Chưa mở hội thoại nào");
+            };
             let keys = current.lines.iter().map(|l| (l.id, clip_key(&l.text, &current.speakers[l.speaker])));
             let ready: Vec<_> = keys.filter(|(_, key)| state.seconds(&self.store, key).is_some()).collect();
             (ready, state.settings.turn_pause)
         };
         if keys.is_empty() {
-            return user("Chưa có âm thanh. Hãy tạo âm thanh trước.");
+            return user("There is no audio yet. Create it first.", "Chưa có âm thanh. Hãy tạo âm thanh trước.");
         }
         let (mut samples, mut starts) = (vec![], vec![]);
         for (id, key) in keys {
@@ -580,6 +762,20 @@ impl State {
         self.current_index().map(|i| &self.conversations[i])
     }
 
+    fn status(&mut self, model: Model) -> &mut ModelStatus {
+        match model {
+            Model::Voice => &mut self.voice_model,
+            Model::Listener => &mut self.listener_model,
+        }
+    }
+
+    fn check(&mut self, store: &Store, key: &str) -> Option<Check> {
+        if !self.checks.contains_key(key) {
+            self.checks.insert(key.into(), store.load_check(key)?);
+        }
+        self.checks.get(key).cloned()
+    }
+
     /// Length of a finished clip, or nothing when it still has to be made.
     fn seconds(&mut self, store: &Store, key: &str) -> Option<f32> {
         if let Some(seconds) = self.clip_seconds.get(key) {
@@ -593,26 +789,37 @@ impl State {
     fn snapshot(&mut self, store: &Store) -> Snapshot {
         let current = self.current().cloned().map(|c| self.view(store, &c));
         Snapshot {
-            conversations: self.conversations.iter().map(|c| Summary { id: c.id.clone(), title: c.title.clone() }).collect(),
+            conversations: self
+                .conversations
+                .iter()
+                .map(|c| Summary { id: c.id.clone(), title: c.title.clone() })
+                .collect(),
             current,
             voices: VOICES.to_vec(),
-            model: self.model.clone(),
-            model_megabytes: (model::total_bytes() / 1_000_000) as u32,
+            voice_model: self.model_view(Model::Voice),
+            listener_model: self.model_view(Model::Listener),
             generating: self.generating.clone(),
             preparing_voice: self.preparing_voice.clone(),
             settings: self.settings.clone(),
         }
     }
 
+    fn model_view(&mut self, model: Model) -> ModelView {
+        ModelView { model, status: self.status(model).clone(), megabytes: model.megabytes() }
+    }
+
     fn view(&mut self, store: &Store, c: &Conversation) -> ConversationView {
-        let has_lexicon = self.model == ModelStatus::Ready;
-        let (mut duration, mut ready) = (0.0, 0);
+        let has_lexicon = self.voice_model == ModelStatus::Ready;
+        let listening = self.listener_model == ModelStatus::Ready;
+        let (mut duration, mut ready, mut unchecked) = (0.0, 0, 0);
         let mut lines = Vec::with_capacity(c.lines.len());
         for line in &c.lines {
             let key = clip_key(&line.text, &c.speakers[line.speaker]);
             let seconds = self.seconds(store, &key);
             ready += usize::from(seconds.is_some());
             duration += seconds.unwrap_or(0.0);
+            let check = if seconds.is_some() { self.check(store, &key) } else { None };
+            unchecked += usize::from(listening && seconds.is_some() && check.is_none());
             lines.push(LineView {
                 id: line.id,
                 speaker: line.speaker,
@@ -621,6 +828,7 @@ impl State {
                 ready: seconds.is_some(),
                 error: self.errors.get(&key).cloned(),
                 unknown: if has_lexicon { self.lexicon.unknown_words(&line.text) } else { vec![] },
+                check,
             });
         }
         let removable = |i: usize| c.speakers.len() > 1 && !c.lines.iter().any(|l| l.speaker == i);
@@ -628,9 +836,15 @@ impl State {
             id: c.id.clone(),
             title: c.title.clone(),
             speakers: (c.speakers.iter().enumerate())
-                .map(|(i, s)| SpeakerView { name: s.name.clone(), voice: s.voice.clone(), speed: s.speed, removable: removable(i) })
+                .map(|(i, s)| SpeakerView {
+                    name: s.name.clone(),
+                    voice: s.voice.clone(),
+                    speed: s.speed,
+                    removable: removable(i),
+                })
                 .collect(),
             pending: lines.len() - ready,
+            unchecked,
             lines,
             writing_as: c.writing_as,
             duration: duration + self.settings.turn_pause * ready.saturating_sub(1) as f32,
@@ -642,7 +856,9 @@ fn locate(tracks: &HashMap<String, NowPlaying>, progress: Progress) -> Playback 
     let now = tracks.get(&progress.track);
     Playback {
         voice: now.and_then(|n| n.voice.clone()),
-        line: now.and_then(|n| n.starts.iter().rev().find(|(_, start)| *start <= progress.position + 0.01)).map(|s| s.0),
+        line: now
+            .and_then(|n| n.starts.iter().rev().find(|(_, start)| *start <= progress.position + 0.01))
+            .map(|s| s.0),
         position: progress.position,
         duration: progress.duration,
         playing: progress.playing,
@@ -672,7 +888,16 @@ mod tests {
             if cancel.load(Ordering::Relaxed) {
                 return Err(Error::Cancelled);
             }
-            if line.contains('坏') { user("hỏng") } else { Ok(vec![0.1; 24_000]) }
+            if line.contains('坏') { user("broken", "hỏng") } else { Ok(vec![0.1; 24_000]) }
+        }
+    }
+
+    /// Mishears any line containing 错.
+    struct FakeEar;
+    impl Hear for FakeEar {
+        fn check(&self, line: &str, samples: &[f32]) -> Check {
+            assert!(!samples.is_empty());
+            Check { heard: line.into(), misheard: line.matches('错').map(String::from).collect() }
         }
     }
 
@@ -687,8 +912,14 @@ mod tests {
         let (sender, events) = channel();
         let sender = Mutex::new(sender);
         let emit: Emit = Arc::new(move |e| drop(lock(&sender).send(e)));
-        let app = App::open_with(dir.path(), dir.path(), emit, Box::new(|_| Ok(Box::new(Fake)))).unwrap();
-        lock(&app.0.state).model = ModelStatus::Ready;
+        let app = App::open_with(
+            dir.path(),
+            dir.path(),
+            emit,
+            Loaders { speak: |_| Ok(Box::new(Fake)), hear: |_| Ok(Box::new(FakeEar)) },
+        )
+        .unwrap();
+        lock(&app.0.state).voice_model = ModelStatus::Ready;
         app.dispatch(Action::NewConversation).unwrap();
         app.dispatch(Action::AddText { text: lines.into() }).unwrap();
         Harness { app, events, _dir: dir }
@@ -732,10 +963,35 @@ mod tests {
         assert!(h.run());
         let view = h.view();
         assert_eq!(view.lines.iter().map(|l| l.ready).collect::<Vec<_>>(), [true, false, true]);
-        assert_eq!(view.lines[1].error.as_deref(), Some("hỏng"));
+        assert_eq!(view.lines[1].error.as_deref(), Some("broken"));
         let (samples, starts) = h.app.0.mix().unwrap();
         assert_eq!(samples.len(), 24_000 * 5 / 2);
         assert_eq!(starts, [(1, 0.0), (3, 1.5)]);
+    }
+
+    #[test]
+    fn finished_lines_are_checked_once_the_listener_is_there() {
+        let h = start("一\n错");
+        assert!(h.run());
+        assert!(h.view().lines.iter().all(|l| l.check.is_none()));
+        assert_eq!(h.view().unchecked, 0);
+        lock(&h.app.0.state).listener_model = ModelStatus::Ready;
+        assert_eq!(h.view().unchecked, 2);
+        assert!(h.run());
+        let view = h.view();
+        assert_eq!((view.unchecked, view.pending), (0, 0));
+        assert!(view.lines[0].check.as_ref().unwrap().misheard.is_empty());
+        assert_eq!(view.lines[1].check.as_ref().unwrap().misheard, ["错"]);
+    }
+
+    #[test]
+    fn messages_follow_the_language() {
+        let h = start("一");
+        let refuse =
+            || h.app.dispatch(Action::RenameConversation { title: " ".into() }).unwrap_err().text(h.app.language());
+        assert_eq!(refuse(), "The conversation needs a name");
+        h.app.dispatch(Action::SetLanguage { language: Language::Vi }).unwrap();
+        assert_eq!(refuse(), "Tên hội thoại không được để trống");
     }
 
     #[test]
@@ -760,7 +1016,8 @@ mod tests {
     fn playback_points_at_the_line_being_read() {
         let now = NowPlaying { voice: None, starts: vec![(7, 0.0), (9, 1.5)] };
         let tracks = HashMap::from([("t".to_string(), now)]);
-        let at = |position| locate(&tracks, Progress { track: "t".into(), position, duration: 3.0, playing: true }).line;
+        let at =
+            |position| locate(&tracks, Progress { track: "t".into(), position, duration: 3.0, playing: true }).line;
         assert_eq!((at(0.2), at(1.4), at(1.5)), (Some(7), Some(7), Some(9)));
     }
 

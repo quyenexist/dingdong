@@ -1,7 +1,9 @@
 //! Conversations and settings as JSON files, generated clips as WAV files.
+use crate::listen::Check;
+use crate::model::Model;
 use crate::script::{Conversation, Speaker};
 use crate::tts::PIPELINE;
-use crate::{Result, audio};
+use crate::{Language, Result, audio};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -13,6 +15,7 @@ use ts_rs::TS;
 #[serde(default, rename_all = "camelCase")]
 #[ts(export)]
 pub struct Settings {
+    pub language: Language,
     pub show_pinyin: bool,
     /// Seconds of silence between two lines.
     pub turn_pause: f32,
@@ -21,7 +24,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { show_pinyin: true, turn_pause: 0.5, current: None }
+        Self { language: Language::En, show_pinyin: true, turn_pause: 0.5, current: None }
     }
 }
 
@@ -42,8 +45,8 @@ impl Store {
         self.data.join("conversations")
     }
 
-    pub fn model_dir(&self) -> PathBuf {
-        self.data.join("models").join("kokoro-multi-lang-v1_0")
+    pub fn model_dir(&self, model: Model) -> PathBuf {
+        self.data.join("models").join(model.folder())
     }
 
     /// Newest first. A file that cannot be read is left in place and skipped.
@@ -87,6 +90,15 @@ impl Store {
         audio::wav_seconds(&self.clip(key))
     }
 
+    /// Result of listening to a clip, kept next to it.
+    pub fn load_check(&self, key: &str) -> Option<Check> {
+        serde_json::from_slice(&fs::read(self.clip(key).with_extension("json")).ok()?).ok()
+    }
+
+    pub fn save_check(&self, key: &str, check: &Check) -> Result<()> {
+        write_json(&self.clip(key).with_extension("json"), check)
+    }
+
     /// Delete clips that no conversation uses any more.
     pub fn sweep(&self, used: &HashSet<String>) -> Result<()> {
         for entry in fs::read_dir(&self.clips)? {
@@ -120,7 +132,7 @@ mod tests {
     fn conversations_survive_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path(), dir.path()).unwrap();
-        let sample = Conversation::sample("1".into());
+        let sample = Conversation::sample("1".into(), Language::En);
         store.save(&sample).unwrap();
         fs::write(dir.path().join("conversations/bad.json"), "{").unwrap();
         assert_eq!(store.load_conversations().unwrap(), [sample]);

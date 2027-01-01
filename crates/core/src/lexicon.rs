@@ -65,7 +65,8 @@ impl Lexicon {
                     out.push(' ');
                 }
                 if let Some(word) = trim_word(&word) {
-                    let next: String = chars[end..].iter().skip_while(|c| **c == ' ').take_while(|c| is_word_char(**c)).collect();
+                    let next: String =
+                        chars[end..].iter().skip_while(|c| **c == ' ').take_while(|c| is_word_char(**c)).collect();
                     out.push_str(&self.read_in_sentence(word, &next));
                 }
                 i = end;
@@ -266,9 +267,17 @@ pub mod tests {
     fn derives_inflected_forms() {
         let lexicon = sample();
         for (word, want) in [
-            ("questions", "kwˈɛsʧᵊnz"), ("wanted", "wˈɑntᵻd"), ("waiting", "wˈAɾɪŋ"), ("studies", "stˈʌdiz"),
-            ("studied", "stˈʌdid"), ("stopped", "stˈɑpt"), ("making", "mˈAkɪŋ"), ("boxes", "bˈɑksᵻz"), ("iPhone", "ˈI fˈOn"),
-            ("YouTube", "ju tˈub"), ("Don’t", "dˈOnt"),
+            ("questions", "kwˈɛsʧᵊnz"),
+            ("wanted", "wˈɑntᵻd"),
+            ("waiting", "wˈAɾɪŋ"),
+            ("studies", "stˈʌdiz"),
+            ("studied", "stˈʌdid"),
+            ("stopped", "stˈɑpt"),
+            ("making", "mˈAkɪŋ"),
+            ("boxes", "bˈɑksᵻz"),
+            ("iPhone", "ˈI fˈOn"),
+            ("YouTube", "ju tˈub"),
+            ("Don’t", "dˈOnt"),
         ] {
             assert_eq!(lexicon.phonemes(word), want, "{word}");
         }
