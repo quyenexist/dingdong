@@ -3,6 +3,7 @@ import type { Snapshot } from "./bindings/Snapshot";
 import type { Summary } from "./bindings/Summary";
 import type { Send } from "./bridge";
 import { Dialog } from "./Dialog";
+import { PlusIcon, SettingsIcon } from "./Icons";
 import { useStrings } from "./strings";
 
 type Props = { snapshot: Snapshot; send: Send; onSettings: () => void };
@@ -34,11 +35,11 @@ export function Sidebar({ snapshot, send, onSettings }: Props) {
         ))}
       </ul>
       <button className="side-action" title={t.newConversation} onClick={() => send({ kind: "newConversation" })}>
-        <span aria-hidden="true">＋</span>
+        <PlusIcon />
         <span className="name">{t.newConversation}</span>
       </button>
       <button className="side-action" title={t.settings} onClick={onSettings}>
-        <span aria-hidden="true">⚙︎</span>
+        <SettingsIcon />
         <span className="name">{t.settings}</span>
       </button>
       {deleting && (
