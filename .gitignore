@@ -4,3 +4,4 @@ dist/
 .DS_Store
 # Listening samples, large binaries kept local
 samples/
+src-tauri/gen/
