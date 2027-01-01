@@ -61,7 +61,7 @@ export function SpeakerCard({ index, speaker, snapshot, playback, send }: Props)
         <input
           type="range"
           min={0.5}
-          max={1.5}
+          max={1.2}
           step={0.05}
           value={speed}
           aria-label={t.fineSpeed(name)}

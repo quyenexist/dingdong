@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 
 pub const MAX_SPEAKERS: usize = 3;
 const DEFAULT_SPEED: f32 = 0.85;
+const MIN_SPEED: f32 = 0.5;
+/// Anything faster is too hard to follow.
+const MAX_SPEED: f32 = 1.2;
 const DEFAULT_VOICES: [&str; MAX_SPEAKERS] = ["zf_xiaobei", "zm_yunjian", "zf_xiaoxiao"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -104,7 +107,7 @@ impl Conversation {
         if voices::find(&speaker.voice).is_none() {
             return user("This voice does not exist", "Không có giọng này");
         }
-        speaker.speed = (speaker.speed.clamp(0.5, 1.5) * 100.0).round() / 100.0;
+        speaker.speed = (speaker.speed.clamp(MIN_SPEED, MAX_SPEED) * 100.0).round() / 100.0;
         match self.speakers.get_mut(index) {
             Some(slot) => *slot = speaker,
             None => return user("This speaker does not exist", "Không có người nói này"),
@@ -273,6 +276,16 @@ mod tests {
 
     fn blank() -> Conversation {
         Conversation::new("t".into(), Language::En)
+    }
+
+    #[test]
+    fn speed_stays_within_limits() {
+        let mut c = blank();
+        for (asked, kept) in [(1.5, 1.2), (1.2, 1.2), (1.0, 1.0), (0.1, 0.5)] {
+            let speaker = Speaker { speed: asked, ..c.speakers[0].clone() };
+            c.update_speaker(0, speaker).unwrap();
+            assert_eq!(c.speakers[0].speed, kept);
+        }
     }
 
     #[test]
