@@ -1,0 +1,20 @@
+[package]
+name = "dingdong-core"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+fs2 = "0.4.3"
+hound = "3.5.1"
+pinyin = { version = "0.11.0", features = ["heteronym"] }
+rodio = { version = "0.23.0", default-features = false, features = ["playback"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.158"
+sha2 = "0.11.3"
+sherpa-onnx = "2.0.4"
+thiserror = "2.0.30"
+ts-rs = "12.0.1"
+ureq = "3.6.1"
+
+[dev-dependencies]
+tempfile = "3.27.0"
