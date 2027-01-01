@@ -1,6 +1,6 @@
 # DingDong: app hội thoại text → audio (Rust, macOS)
 
-Repo: `quyenexist/dingdong` (private). **Bước 1 và 2 ở mục 7 đã xong**, tiếp theo là bước 3.
+Repo: `quyenexist/dingdong` (private). **Bước 1, 2, 3 và 3b ở mục 7 đã xong**, tiếp theo là bước 4.
 
 **Khả thi: cao cho giọng đọc tự nhiên. Giọng điệu (vui, buồn, thì thầm) dùng Gemini TTS tùy chọn (mục 3).**
 
@@ -72,8 +72,8 @@ NGHE                                       [ Soạn | Nghe ]
 +-------------+------------------------------------------------------+
 ```
 **Ba phần chính**
-- **Chọn giọng (1, 2, 3):** mỗi người một thẻ đánh số, có màu, tên, giọng, tốc độ. Bấm vào giọng mở danh sách có chip lọc (Trung, Anh, nam, nữ), mỗi giọng có ▶ nghe thử. Tối đa 3 người; bỏ trống thẻ 2, 3 là độc thoại.
-- **Thêm câu, một chỗ duy nhất:** ô nhập cố định ở dưới cột lời thoại. Chọn người bằng nút 1, 2, 3 (hoặc Cmd+1/2/3), gõ, Enter là thêm; app tự chuyển sang người kế tiếp. Dán cả đoạn `Tên: nội dung` vào đây thì tự tách câu. Câu đã có: bấm để sửa, kéo đổi thứ tự.
+- **Chọn giọng (1, 2, 3):** mỗi người một thẻ có icon người đang nói với màu riêng (xanh lá, xanh dương, cam), tên, giọng, tốc độ. Bấm vào giọng mở danh sách có chip lọc (Trung, Anh, nam, nữ), mỗi giọng có ▶ nghe thử. Tối đa 3 người; bỏ trống thẻ 2, 3 là độc thoại.
+- **Thêm câu, một chỗ duy nhất:** ô nhập cố định ở dưới cột lời thoại. Chọn người bằng icon màu (hoặc Cmd+1/2/3), gõ, Enter là thêm; app tự chuyển sang người kế tiếp. Dán cả đoạn `Tên: nội dung` vào đây thì tự tách câu. Câu đã có: bấm để sửa, kéo đổi thứ tự.
 - **Nghe lại dạng bong bóng chat:** tạo âm thanh xong thì tự chuyển sang màn Nghe. Người 1 và 3 bên trái, người 2 bên phải, màu theo thẻ người nói. Câu đang đọc sáng lên và tự cuộn theo; bấm bong bóng để nghe từ câu đó; câu có ⚠ thì bấm "Sửa" để về đúng câu ở màn Soạn.
 
 **Hợp với desktop**
@@ -102,7 +102,8 @@ NGHE                                       [ Soạn | Nghe ]
 ## 7. Các bước
 1. ✅ Khung app, tải model, đọc một câu. Xong khi: bản `.app` phát được tiếng Trung và Anh.
 2. ✅ Kịch bản 1-3 người, pinyin, nghe thử giọng, cache, ghép tiếng, hủy, xuất file. Xong khi: dùng trọn vẹn không cần AI.
-3. Nghe lại và chấm điểm câu. Xong khi: bắt được câu "project" và câu "大学同学" hỏng ở mục 1 và không báo nhầm trên bộ câu mẫu đọc đúng.
+3. ✅ Nghe lại và chấm câu (model SenseVoice, tải tùy chọn 239 MB trong Cài đặt). So theo âm, bỏ qua chữ đồng âm và hư từ. Đo trên 80 clip đọc mới: báo 4; bắt đủ 4 clip hỏng cũ. Xong khi: bắt được câu "project" và câu "大学同学" hỏng ở mục 1 và không báo nhầm trên bộ câu mẫu đọc đúng.
+3b. ✅ Giao diện mặc định tiếng Anh, đổi sang tiếng Việt trong Cài đặt. Thông báo lỗi từ Rust cũng theo ngôn ngữ này. Chữ ở `ui/src/strings.ts`; tính năng mới phải có đủ hai ngôn ngữ.
 4. AI qua CLI + lượt người nghe thử. Xong khi: `claude` và `codex` tạo được kịch bản thật, `agy` cũng vậy sau khi cài; chưa cài, chưa đăng nhập hay mất mạng đều báo rõ.
 5. Gemini TTS có giọng điệu. Xong khi: cùng một câu Trung với hai giọng điệu nghe khác nhau rõ, và hội thoại 3 người giữ đúng giọng từng người.
 
@@ -110,5 +111,5 @@ Rủi ro: chữ Hán đa âm đọc sai mà bước nghe lại khó bắt, vì c
 
 ## 8. Đã chốt
 - AI kiểu takeworks (CLI đã đăng nhập). Dùng cá nhân, không ký app. Có pinyin.
-- Không làm: bản dịch, phụ đề SRT, MP3, phồn thể, giọng ngoài phổ thông. Giao diện tiếng Việt.
+- Không làm: bản dịch, phụ đề SRT, MP3, phồn thể, giọng ngoài phổ thông. Giao diện mặc định tiếng Anh, có tiếng Việt.
 - **Còn mở:** Kokoro v1.0 hay v1.1, chốt sau khi người dùng nghe mẫu. Mặc định v1.0.

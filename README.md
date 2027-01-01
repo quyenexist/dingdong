@@ -5,6 +5,8 @@ Turns a written conversation in Chinese, English or both into audio, offline, on
 - Up to three speakers, each with one of 36 voices and a speed.
 - Pinyin taken from the same lexicon the voice reads.
 - Numbers are spelled out, and words without a known pronunciation are flagged.
+- Optional listening check: a speech recognizer plays the first listener and points out words that sound wrong.
+- Interface in English (default) or Vietnamese.
 - Chat-style playback that follows the line being read. Exports M4A and WAV.
 
 ## Layout
@@ -37,5 +39,6 @@ cargo run --release --example speak -- <model_dir> lines.txt <out_dir> zf_xiaobe
 ## Credits
 
 Voice: [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0), run with
-[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0). `crates/core/data/pinyin.txt` is derived
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0). Listening check: SenseVoice, which has its own
+model license. `crates/core/data/pinyin.txt` is derived
 from the lexicon shipped with that model.
