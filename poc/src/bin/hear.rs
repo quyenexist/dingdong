@@ -15,7 +15,7 @@ fn main() {
         let s = r.create_stream();
         s.accept_waveform(w.sample_rate(), w.samples());
         r.decode(&s);
-        let d: String = f.chars().rev().take(9).collect::<String>().chars().rev().collect();
+        let d: String = f.chars().rev().take(18).collect::<String>().chars().rev().collect();
         println!("{d} {:.2}s {}", t.elapsed().as_secs_f32(), s.get_result().map(|x| x.text).unwrap_or_default());
     }
 }

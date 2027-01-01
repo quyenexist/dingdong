@@ -3,4 +3,5 @@ name = "poc"
 version = "0.1.0"
 edition = "2021"
 [dependencies]
+serde_json = "1.0.158"
 sherpa-onnx = "2.0.4"
