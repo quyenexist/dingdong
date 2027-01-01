@@ -1,6 +1,6 @@
 # DingDong: app hội thoại text → audio (Rust, macOS)
 
-Repo: `quyenexist/dingdong` (private). **Bước 1, 2, 3 và 3b ở mục 7 đã xong**, tiếp theo là bước 4.
+Repo: `quyenexist/dingdong` (private). **Bước 1, 2, 3, 3b và 3c ở mục 7 đã xong**, tiếp theo là bước 4.
 
 **Khả thi: cao cho giọng đọc tự nhiên. Giọng điệu (vui, buồn, thì thầm) dùng Gemini TTS tùy chọn (mục 3).**
 
@@ -104,6 +104,7 @@ NGHE                                       [ Soạn | Nghe ]
 2. ✅ Kịch bản 1-3 người, pinyin, nghe thử giọng, cache, ghép tiếng, hủy, xuất file. Xong khi: dùng trọn vẹn không cần AI.
 3. ✅ Nghe lại và chấm câu (model SenseVoice, tải tùy chọn 239 MB trong Cài đặt). So theo âm, bỏ qua chữ đồng âm và hư từ. Đo trên 80 clip đọc mới: báo 4; bắt đủ 4 clip hỏng cũ. Xong khi: bắt được câu "project" và câu "大学同学" hỏng ở mục 1 và không báo nhầm trên bộ câu mẫu đọc đúng.
 3b. ✅ Giao diện mặc định tiếng Anh, đổi sang tiếng Việt trong Cài đặt. Thông báo lỗi từ Rust cũng theo ngôn ngữ này. Chữ ở `ui/src/strings.ts`; tính năng mới phải có đủ hai ngôn ngữ.
+3c. ✅ Ô nhập và ô sửa câu (`BreakInput.tsx`) vẽ `/` thành vạch ngắt, có nút chèn. `/` nằm giữa hai chữ Latin hoặc hai chữ số ("and/or", "1/2") là dấu thường; quy tắc này có ở cả `text.rs` và `BreakInput.tsx`, sửa thì sửa cả hai.
 4. AI qua CLI + lượt người nghe thử. Xong khi: `claude` và `codex` tạo được kịch bản thật, `agy` cũng vậy sau khi cài; chưa cài, chưa đăng nhập hay mất mạng đều báo rõ.
 5. Gemini TTS có giọng điệu. Xong khi: cùng một câu Trung với hai giọng điệu nghe khác nhau rõ, và hội thoại 3 người giữ đúng giọng từng người.
 
