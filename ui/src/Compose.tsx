@@ -4,6 +4,7 @@ import type { LineView } from "./bindings/LineView";
 import type { Playback } from "./bindings/Playback";
 import type { Snapshot } from "./bindings/Snapshot";
 import type { Send } from "./bridge";
+import { SpeakerIcon } from "./Speaker";
 import { SpeakerCard } from "./SpeakerCard";
 import { Words } from "./Words";
 
@@ -132,7 +133,7 @@ function Line(p: LineProps) {
         ⠿
       </span>
       <button className="badge" title={`${name}. Bấm để đổi người nói`} aria-label={`${name}. Đổi người nói`} onClick={p.onNextSpeaker}>
-        {line.speaker + 1}
+        <SpeakerIcon />
       </button>
       <div className="line-body">
         {editing ? (
@@ -236,7 +237,7 @@ function Composer({ snapshot, conversation, send }: { snapshot: Snapshot; conver
               title={`${s.name} (⌘${i + 1})`}
               onClick={() => send({ kind: "writeAs", index: i })}
             >
-              {i + 1}
+              <SpeakerIcon />
             </button>
           ))}
         </div>

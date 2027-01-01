@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { ConversationView } from "./bindings/ConversationView";
 import type { Playback } from "./bindings/Playback";
 import type { Send } from "./bridge";
+import { SpeakerIcon } from "./Speaker";
 import { Words } from "./Words";
 
 type Props = {
@@ -64,7 +65,7 @@ export function Listen({ conversation, playback, showPinyin, send, onExport, onF
               className={`turn speaker-${line.speaker + 1}${line.speaker === 1 ? " right" : ""}${isActive ? " active" : ""}`}
             >
               <span className="badge" style={firstOfTurn ? undefined : { visibility: "hidden" }}>
-                {line.speaker + 1}
+                <SpeakerIcon />
               </span>
               <div>
                 {firstOfTurn && <span className="who">{speakers[line.speaker].name}</span>}

@@ -151,15 +151,20 @@ progress {
   flex: none;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   padding: 0;
-  border: 2px solid var(--who);
+  border: 0;
   border-radius: 50%;
-  background: none;
+  background: var(--bubble);
   color: var(--who);
-  font-size: 13px;
-  font-weight: 700;
+}
+.badge:hover:not(:disabled) {
+  background: var(--bubble);
+}
+.speaker-icon {
+  width: 20px;
+  height: 20px;
 }
 .speaker-1 {
   --who: var(--who-1);
@@ -475,7 +480,7 @@ output {
 }
 .speaker-switch .badge[aria-pressed="true"] {
   background: var(--who);
-  color: var(--page);
+  color: #fff;
 }
 
 /* Words */

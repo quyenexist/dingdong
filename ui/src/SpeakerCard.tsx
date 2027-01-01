@@ -4,6 +4,7 @@ import type { Snapshot } from "./bindings/Snapshot";
 import type { SpeakerView } from "./bindings/SpeakerView";
 import type { Send } from "./bridge";
 import { Dialog } from "./Dialog";
+import { SpeakerIcon } from "./Speaker";
 
 const SPEEDS = [
   ["Chậm", 0.75],
@@ -23,7 +24,9 @@ export function SpeakerCard({ index, speaker, snapshot, playback, send }: Props)
   return (
     <section className={`card speaker-${index + 1}`} aria-label={`Người nói ${index + 1}`}>
       <div className="card-head">
-        <span className="badge">{index + 1}</span>
+        <span className="badge">
+          <SpeakerIcon />
+        </span>
         <input
           key={name}
           className="speaker-name"
