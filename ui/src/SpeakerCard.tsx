@@ -5,16 +5,18 @@ import type { SpeakerView } from "./bindings/SpeakerView";
 import type { Send } from "./bridge";
 import { Dialog } from "./Dialog";
 import { SpeakerIcon } from "./Speaker";
+import { type Strings, useStrings } from "./strings";
 
 const SPEEDS = [
-  ["Chậm", 0.75],
-  ["Vừa", 0.85],
-  ["Nhanh", 1],
+  ["slow", 0.75],
+  ["medium", 0.85],
+  ["fast", 1],
 ] as const;
 
 type Props = { index: number; speaker: SpeakerView; snapshot: Snapshot; playback: Playback | null; send: Send };
 
 export function SpeakerCard({ index, speaker, snapshot, playback, send }: Props) {
+  const t = useStrings();
   const [picking, setPicking] = useState(false);
   const voice = snapshot.voices.find((v) => v.id === speaker.voice);
   const { name, speed } = speaker;
@@ -22,7 +24,7 @@ export function SpeakerCard({ index, speaker, snapshot, playback, send }: Props)
     send({ kind: "updateSpeaker", index, name, voice: speaker.voice, speed, ...change });
 
   return (
-    <section className={`card speaker-${index + 1}`} aria-label={`Người nói ${index + 1}`}>
+    <section className={`card speaker-${index + 1}`} aria-label={t.speaker(index + 1)}>
       <div className="card-head">
         <span className="badge">
           <SpeakerIcon />
@@ -30,7 +32,7 @@ export function SpeakerCard({ index, speaker, snapshot, playback, send }: Props)
         <input
           key={name}
           className="speaker-name"
-          aria-label={`Tên người nói ${index + 1}`}
+          aria-label={t.speakerName(index + 1)}
           defaultValue={name}
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
           onBlur={async (e) => {
@@ -39,19 +41,19 @@ export function SpeakerCard({ index, speaker, snapshot, playback, send }: Props)
           }}
         />
         {speaker.removable && (
-          <button className="icon" aria-label={`Bỏ ${name}`} onClick={() => send({ kind: "removeSpeaker", index })}>
+          <button className="icon" aria-label={t.remove(name)} onClick={() => send({ kind: "removeSpeaker", index })}>
             ✕
           </button>
         )}
       </div>
       <button className="voice-button" onClick={() => setPicking(true)}>
         <span>{voice?.name}</span>
-        <small>{voice && describe(voice)}</small>
+        <small>{voice && describe(voice, t)}</small>
       </button>
-      <div className="speeds" role="group" aria-label={`Tốc độ của ${name}`}>
+      <div className="speeds" role="group" aria-label={t.speed(name)}>
         {SPEEDS.map(([label, value]) => (
           <button key={label} className="chip" aria-pressed={speed === value} onClick={() => update({ speed: value })}>
-            {label}
+            {t[label]}
           </button>
         ))}
       </div>
@@ -62,7 +64,7 @@ export function SpeakerCard({ index, speaker, snapshot, playback, send }: Props)
           max={1.5}
           step={0.05}
           value={speed}
-          aria-label={`Tốc độ chi tiết của ${name}`}
+          aria-label={t.fineSpeed(name)}
           onChange={(e) => update({ speed: Number(e.target.value) })}
         />
         <output>{speed.toFixed(2)}×</output>
@@ -82,8 +84,8 @@ export function SpeakerCard({ index, speaker, snapshot, playback, send }: Props)
   );
 }
 
-const describe = (v: { lang: string; female: boolean }) =>
-  `${v.lang === "zh" ? "Tiếng Trung" : v.lang === "en-US" ? "Anh Mỹ" : "Anh Anh"}, ${v.female ? "nữ" : "nam"}`;
+const describe = (v: { lang: string; female: boolean }, t: Strings) =>
+  `${v.lang === "zh" ? t.chinese : v.lang === "en-US" ? t.americanEnglish : t.britishEnglish} · ${v.female ? t.female : t.male}`;
 
 type PickerProps = {
   selected: string;
@@ -96,34 +98,35 @@ type PickerProps = {
 };
 
 function VoicePicker({ selected, speed, snapshot, playback, send, onPick, onClose }: PickerProps) {
+  const t = useStrings();
   const isEnglish = !selected.startsWith("z");
   const [lang, setLang] = useState<"zh" | "en">(isEnglish ? "en" : "zh");
   const [gender, setGender] = useState<"all" | "female" | "male">("all");
   const voices = snapshot.voices.filter(
     (v) => v.lang.startsWith(lang) && (gender === "all" || v.female === (gender === "female")),
   );
-  const ready = snapshot.model.kind === "ready";
+  const ready = snapshot.voiceModel.status.kind === "ready";
   return (
-    <Dialog title="Chọn giọng" onClose={onClose}>
+    <Dialog title={t.chooseVoice} onClose={onClose}>
       <div className="filters">
         <button className="chip" aria-pressed={lang === "zh"} onClick={() => setLang("zh")}>
-          Trung
+          {t.chinese}
         </button>
         <button className="chip" aria-pressed={lang === "en"} onClick={() => setLang("en")}>
-          Anh
+          {t.english}
         </button>
         <span className="divider" />
         <button className="chip" aria-pressed={gender === "female"} onClick={() => setGender(gender === "female" ? "all" : "female")}>
-          Nữ
+          {t.female}
         </button>
         <button className="chip" aria-pressed={gender === "male"} onClick={() => setGender(gender === "male" ? "all" : "male")}>
-          Nam
+          {t.male}
         </button>
       </div>
       <p className="hint">
         {lang === "zh"
-          ? "Giọng Trung đọc được cả tiếng Anh, có chút âm sắc Trung."
-          : "Giọng Anh đọc tiếng Trung thường sai. Chỉ dùng cho người nói tiếng Anh."}
+          ? t.chineseVoiceHint
+          : t.englishVoiceHint}
       </p>
       <ul className="voices">
         {voices.map((v) => {
@@ -135,23 +138,23 @@ function VoicePicker({ selected, speed, snapshot, playback, send, onPick, onClos
                 className="icon"
                 disabled={!ready}
                 aria-busy={preparing}
-                aria-label={playing ? `Dừng ${v.name}` : `Nghe thử ${v.name}`}
+                aria-label={playing ? t.stopPreview(v.name) : t.preview(v.name)}
                 onClick={() => send(playing ? { kind: "stop" } : { kind: "previewVoice", voice: v.id, speed })}
               >
                 {preparing ? "…" : playing ? "■" : "▶"}
               </button>
               <button className="pick" aria-pressed={v.id === selected} onClick={() => onPick(v.id)}>
                 <span>{v.name}</span>
-                <small>{describe(v)}</small>
+                <small>{describe(v, t)}</small>
               </button>
             </li>
           );
         })}
       </ul>
-      {!ready && <p className="hint">Tải model giọng để nghe thử.</p>}
+      {!ready && <p className="hint">{t.previewNeedsModel}</p>}
       <div className="actions">
         <button className="primary" onClick={onClose}>
-          Xong
+          {t.done}
         </button>
       </div>
     </Dialog>

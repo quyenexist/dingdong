@@ -1,48 +1,51 @@
-import type { ModelStatus } from "./bindings/ModelStatus";
+import type { ModelView } from "./bindings/ModelView";
 import type { Send } from "./bridge";
+import { useStrings } from "./strings";
 
-type Props = { model: ModelStatus; megabytes: number; send: Send };
+type Props = { view: ModelView; send: Send };
 
-export function ModelBar({ model, megabytes, send }: Props) {
-  if (model.kind === "ready") return null;
+export function ModelBar({ view, send }: Props) {
+  if (view.status.kind === "ready") return null;
   return (
-    <div className={model.kind === "failed" ? "model-bar failed" : "model-bar"}>
-      <ModelState model={model} megabytes={megabytes} send={send} />
+    <div className={view.status.kind === "failed" ? "model-bar failed" : "model-bar"}>
+      <ModelState view={view} send={send} />
     </div>
   );
 }
 
-export function ModelState({ model, megabytes, send }: Props) {
-  switch (model.kind) {
+export function ModelState({ view, send }: Props) {
+  const t = useStrings();
+  const { model, status, megabytes } = view;
+  switch (status.kind) {
     case "ready":
-      return <p>Model giọng đã sẵn sàng ({megabytes} MB).</p>;
+      return <p>{t.modelReady(megabytes)}</p>;
     case "missing":
       return (
         <>
-          <p>Cần tải model giọng ({megabytes} MB) một lần để tạo âm thanh. Bạn vẫn soạn kịch bản được.</p>
-          <button onClick={() => send({ kind: "downloadModel" })}>Tải model</button>
+          <p>{model === "voice" ? t.voiceMissing(megabytes) : t.listenerMissing(megabytes)}</p>
+          <button onClick={() => send({ kind: "downloadModel", model })}>{t.download}</button>
         </>
       );
     case "downloading":
       return (
         <>
-          <p>Đang tải model giọng: {model.percent}%</p>
-          <progress value={model.percent} max={100} aria-label="Tiến độ tải model" />
-          <button onClick={() => send({ kind: "cancelDownload" })}>Dừng</button>
+          <p>{t.downloading(status.percent)}</p>
+          <progress value={status.percent} max={100} aria-label={t.downloadProgress} />
+          <button onClick={() => send({ kind: "cancelDownload", model })}>{t.stop}</button>
         </>
       );
     case "checking":
       return (
         <>
-          <p>Đang đọc thử một câu…</p>
-          <progress aria-label="Đang kiểm tra model" />
+          <p>{t.checkingModel}</p>
+          <progress aria-label={t.checkingModel} />
         </>
       );
     case "failed":
       return (
         <>
-          <p>{model.message}</p>
-          <button onClick={() => send({ kind: "downloadModel" })}>Tải lại</button>
+          <p>{status.message}</p>
+          <button onClick={() => send({ kind: "downloadModel", model })}>{t.downloadAgain}</button>
         </>
       );
   }

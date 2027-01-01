@@ -1,23 +1,40 @@
+import type { Language } from "./bindings/Language";
+import type { ModelView } from "./bindings/ModelView";
 import type { Snapshot } from "./bindings/Snapshot";
 import type { Send } from "./bridge";
 import { Dialog } from "./Dialog";
 import { ModelState } from "./ModelBar";
+import { useStrings } from "./strings";
 
 type Props = { snapshot: Snapshot; send: Send; onClose: () => void };
 
 export function SettingsDialog({ snapshot, send, onClose }: Props) {
-  const { model, modelMegabytes, settings } = snapshot;
+  const t = useStrings();
+  const { voiceModel, listenerModel, settings } = snapshot;
   return (
-    <Dialog title="Cài đặt" onClose={onClose}>
-      <section>
-        <h3>Model giọng</h3>
-        <div className="row">
-          <ModelState model={model} megabytes={modelMegabytes} send={send} />
-          {model.kind === "ready" && <button onClick={() => send({ kind: "deleteModel" })}>Xóa model</button>}
-        </div>
+    <Dialog title={t.settings} onClose={onClose}>
+      <section className="row">
+        <h3>{t.language}</h3>
+        <select
+          aria-label={t.language}
+          value={settings.language}
+          onChange={(e) => send({ kind: "setLanguage", language: e.target.value as Language })}
+        >
+          <option value="en">English</option>
+          <option value="vi">Tiếng Việt</option>
+        </select>
       </section>
       <section>
-        <h3>Nghỉ giữa hai lượt nói</h3>
+        <h3>{t.voiceModel}</h3>
+        <ModelRow view={voiceModel} send={send} />
+      </section>
+      <section>
+        <h3>{t.listenerModel}</h3>
+        <p className="hint">{t.listenerHint}</p>
+        <ModelRow view={listenerModel} send={send} />
+      </section>
+      <section>
+        <h3>{t.turnPause}</h3>
         <div className="row">
           <input
             type="range"
@@ -25,17 +42,29 @@ export function SettingsDialog({ snapshot, send, onClose }: Props) {
             max={2}
             step={0.1}
             value={settings.turnPause}
-            aria-label="Nghỉ giữa hai lượt nói"
+            aria-label={t.turnPause}
             onChange={(e) => send({ kind: "setTurnPause", seconds: Number(e.target.value) })}
           />
-          <output>{settings.turnPause.toFixed(1)} giây</output>
+          <output>{t.seconds(settings.turnPause.toFixed(1))}</output>
         </div>
       </section>
       <div className="actions">
         <button className="primary" onClick={onClose}>
-          Xong
+          {t.done}
         </button>
       </div>
     </Dialog>
+  );
+}
+
+function ModelRow({ view, send }: { view: ModelView; send: Send }) {
+  const t = useStrings();
+  return (
+    <div className="row">
+      <ModelState view={view} send={send} />
+      {view.status.kind === "ready" && (
+        <button onClick={() => send({ kind: "deleteModel", model: view.model })}>{t.deleteModel}</button>
+      )}
+    </div>
   );
 }

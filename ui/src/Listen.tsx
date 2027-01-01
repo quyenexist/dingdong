@@ -3,6 +3,8 @@ import type { ConversationView } from "./bindings/ConversationView";
 import type { Playback } from "./bindings/Playback";
 import type { Send } from "./bridge";
 import { SpeakerIcon } from "./Speaker";
+import { useStrings } from "./strings";
+import { needsAttention, Warnings } from "./Warnings";
 import { Words } from "./Words";
 
 type Props = {
@@ -18,6 +20,7 @@ type Props = {
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
 export function Listen({ conversation, playback, showPinyin, send, onExport, onFix, onCompose }: Props) {
+  const t = useStrings();
   const { speakers, lines, pending } = conversation;
   // A voice sample is not this conversation.
   const track = playback && playback.voice === null ? playback : null;
@@ -44,9 +47,9 @@ export function Listen({ conversation, playback, showPinyin, send, onExport, onF
   if (!hasAudio) {
     return (
       <div className="empty">
-        <p>Hội thoại này chưa có âm thanh.</p>
+        <p>{t.listenEmpty}</p>
         <button className="primary" onClick={onCompose}>
-          Về màn Soạn
+          {t.backToCompose}
         </button>
       </div>
     );
@@ -73,18 +76,18 @@ export function Listen({ conversation, playback, showPinyin, send, onExport, onF
                   className="bubble"
                   disabled={!line.ready}
                   aria-current={isActive}
-                  title={line.ready ? "Nghe từ câu này" : "Câu này chưa có âm thanh"}
+                  title={line.ready ? t.playFromHere : t.noAudio}
                   onClick={() => send({ kind: "play", line: line.id })}
                 >
                   <Words tokens={line.tokens} pinyin={showPinyin} />
                 </button>
-                {(!line.ready || line.unknown.length > 0) && (
-                  <p className="note">
-                    ⚠ {line.error ?? (line.ready ? `Đọc từng chữ cái: ${line.unknown.join(", ")}` : "Chưa có âm thanh")}{" "}
+                {needsAttention(line) && (
+                  <div className="attention">
+                    <Warnings line={line} />
                     <button className="link" onClick={() => onFix(line.id)}>
-                      Sửa
+                      {t.fix}
                     </button>
-                  </p>
+                  </div>
                 )}
               </div>
             </li>
@@ -94,7 +97,7 @@ export function Listen({ conversation, playback, showPinyin, send, onExport, onF
       <footer className="player">
         <button
           className="play"
-          aria-label={track?.playing ? "Dừng" : "Phát"}
+          aria-label={track?.playing ? t.pause : t.play}
           onClick={() => send(track ? { kind: track.playing ? "pause" : "resume" } : { kind: "play", line: null })}
         >
           {track?.playing ? "❚❚" : "▶"}
@@ -109,13 +112,13 @@ export function Listen({ conversation, playback, showPinyin, send, onExport, onF
           step={0.1}
           value={track?.position ?? 0}
           disabled={!track}
-          aria-label="Vị trí phát"
+          aria-label={t.position}
           aria-valuetext={clock(track?.position ?? 0)}
           onChange={(e) => send({ kind: "seek", to: Number(e.target.value) })}
         />
-        {pending > 0 && <span className="progress-text">{pending} câu chưa có âm thanh</span>}
+        {pending > 0 && <span className="progress-text">{t.pending(pending)}</span>}
         <button className="primary" title="⌘ E" onClick={onExport}>
-          Xuất file
+          {t.exportFile}
         </button>
       </footer>
     </div>

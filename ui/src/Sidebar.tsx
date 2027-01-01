@@ -3,13 +3,15 @@ import type { Snapshot } from "./bindings/Snapshot";
 import type { Summary } from "./bindings/Summary";
 import type { Send } from "./bridge";
 import { Dialog } from "./Dialog";
+import { useStrings } from "./strings";
 
 type Props = { snapshot: Snapshot; send: Send; onSettings: () => void };
 
 export function Sidebar({ snapshot, send, onSettings }: Props) {
+  const t = useStrings();
   const [deleting, setDeleting] = useState<Summary | null>(null);
   return (
-    <nav className="sidebar" aria-label="Hội thoại">
+    <nav className="sidebar" aria-label={t.conversations}>
       <h1>DingDong</h1>
       <ul>
         {snapshot.conversations.map((c) => (
@@ -25,25 +27,25 @@ export function Sidebar({ snapshot, send, onSettings }: Props) {
               </span>
               <span className="name">{c.title}</span>
             </button>
-            <button className="icon delete" aria-label={`Xóa ${c.title}`} onClick={() => setDeleting(c)}>
+            <button className="icon delete" aria-label={t.deleteNamed(c.title)} onClick={() => setDeleting(c)}>
               ✕
             </button>
           </li>
         ))}
       </ul>
-      <button className="side-action" title="Hội thoại mới" onClick={() => send({ kind: "newConversation" })}>
+      <button className="side-action" title={t.newConversation} onClick={() => send({ kind: "newConversation" })}>
         <span aria-hidden="true">＋</span>
-        <span className="name">Hội thoại mới</span>
+        <span className="name">{t.newConversation}</span>
       </button>
-      <button className="side-action" title="Cài đặt" onClick={onSettings}>
+      <button className="side-action" title={t.settings} onClick={onSettings}>
         <span aria-hidden="true">⚙︎</span>
-        <span className="name">Cài đặt</span>
+        <span className="name">{t.settings}</span>
       </button>
       {deleting && (
-        <Dialog title="Xóa hội thoại?" onClose={() => setDeleting(null)}>
-          <p>“{deleting.title}” và âm thanh của hội thoại này sẽ bị xóa hẳn.</p>
+        <Dialog title={t.deleteTitle} onClose={() => setDeleting(null)}>
+          <p>{t.deleteBody(deleting.title)}</p>
           <div className="actions">
-            <button onClick={() => setDeleting(null)}>Giữ lại</button>
+            <button onClick={() => setDeleting(null)}>{t.keep}</button>
             <button
               className="danger"
               onClick={() => {
@@ -51,7 +53,7 @@ export function Sidebar({ snapshot, send, onSettings }: Props) {
                 setDeleting(null);
               }}
             >
-              Xóa
+              {t.delete}
             </button>
           </div>
         </Dialog>

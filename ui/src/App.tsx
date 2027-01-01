@@ -5,6 +5,7 @@ import { Listen } from "./Listen";
 import { ModelBar } from "./ModelBar";
 import { SettingsDialog } from "./SettingsDialog";
 import { Sidebar } from "./Sidebar";
+import { STRINGS, StringsContext } from "./strings";
 
 type Mode = "compose" | "listen";
 type Toast = { text: string; error: boolean; key: number };
@@ -36,15 +37,21 @@ export function App() {
     return () => clearTimeout(timer);
   }, [toast]);
 
+  const language = snapshot?.settings.language ?? "en";
+  const t = STRINGS[language];
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
+
   const canExport = !!current && current.duration > 0;
   const save = useCallback(async () => {
     try {
       const name = await exportAudio();
-      if (name) say(`Đã xuất ${name}`);
+      if (name) say(t.exported(name));
     } catch (e) {
       onError(String(e));
     }
-  }, [onError, say]);
+  }, [onError, say, t]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -67,6 +74,7 @@ export function App() {
   if (!snapshot) return <div className="app" aria-busy="true" />;
 
   return (
+    <StringsContext value={t}>
     <div className="app">
       <Sidebar snapshot={snapshot} send={send} onSettings={() => setSettingsOpen(true)} />
       <main>
@@ -76,7 +84,7 @@ export function App() {
               <input
                 key={`${current.id}:${current.title}`}
                 className="title"
-                aria-label="Tên hội thoại"
+                aria-label={t.conversationName}
                 defaultValue={current.title}
                 onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
                 onBlur={async (e) => {
@@ -95,14 +103,14 @@ export function App() {
               </label>
               <div className="segmented" role="tablist">
                 <button role="tab" aria-selected={mode === "compose"} onClick={() => setMode("compose")}>
-                  Soạn
+                  {t.compose}
                 </button>
                 <button role="tab" aria-selected={mode === "listen"} onClick={() => setMode("listen")}>
-                  Nghe
+                  {t.listen}
                 </button>
               </div>
             </header>
-            <ModelBar model={snapshot.model} megabytes={snapshot.modelMegabytes} send={send} />
+            <ModelBar view={snapshot.voiceModel} send={send} />
             {mode === "compose" ? (
               <Compose
                 key={current.id}
@@ -131,9 +139,9 @@ export function App() {
           </>
         ) : (
           <div className="empty">
-            <p>Chưa có hội thoại nào.</p>
+            <p>{t.noConversation}</p>
             <button className="primary" onClick={() => send({ kind: "newConversation" })}>
-              Tạo hội thoại
+              {t.newConversation}
             </button>
           </div>
         )}
@@ -147,5 +155,6 @@ export function App() {
         )}
       </div>
     </div>
+    </StringsContext>
   );
 }

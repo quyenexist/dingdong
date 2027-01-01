@@ -6,6 +6,8 @@ import type { Snapshot } from "./bindings/Snapshot";
 import type { Send } from "./bridge";
 import { SpeakerIcon } from "./Speaker";
 import { SpeakerCard } from "./SpeakerCard";
+import { useStrings } from "./strings";
+import { Warnings } from "./Warnings";
 import { Words } from "./Words";
 
 type Props = {
@@ -18,6 +20,7 @@ type Props = {
 };
 
 export function Compose({ snapshot, conversation, playback, editing, setEditing, send }: Props) {
+  const t = useStrings();
   const { speakers, lines } = conversation;
   const [dragged, setDragged] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
@@ -32,20 +35,20 @@ export function Compose({ snapshot, conversation, playback, editing, setEditing,
 
   return (
     <div className="compose">
-      <aside className="speakers" aria-label="Người nói">
+      <aside className="speakers" aria-label={t.speakers}>
         {speakers.map((s, i) => (
           <SpeakerCard key={i} index={i} speaker={s} snapshot={snapshot} playback={playback} send={send} />
         ))}
         {speakers.length < 3 && (
           <button className="add-speaker" onClick={() => send({ kind: "addSpeaker" })}>
-            ＋ Thêm người nói
+            ＋ {t.addSpeaker}
           </button>
         )}
       </aside>
-      <section className="script" aria-label="Lời thoại">
+      <section className="script" aria-label={t.script}>
         {lines.length === 0 ? (
           <div className="empty">
-            <p>Gõ câu đầu tiên ở ô bên dưới, hoặc dán cả kịch bản:</p>
+            <p>{t.scriptHint}</p>
             <pre>{"Lan: 你好，你想喝什么？\nTom: A latte, please."}</pre>
           </div>
         ) : (
@@ -98,6 +101,7 @@ type LineProps = {
 };
 
 function Line(p: LineProps) {
+  const t = useStrings();
   const { line, name, editing, send } = p;
   const row = useRef<HTMLLIElement>(null);
   useEffect(() => {
@@ -120,7 +124,7 @@ function Line(p: LineProps) {
       <span
         className="handle"
         draggable
-        title="Kéo để đổi thứ tự"
+        title={t.dragLine}
         aria-hidden="true"
         onDragStart={(e) => {
           e.dataTransfer.effectAllowed = "move";
@@ -132,7 +136,7 @@ function Line(p: LineProps) {
       >
         ⠿
       </span>
-      <button className="badge" title={`${name}. Bấm để đổi người nói`} aria-label={`${name}. Đổi người nói`} onClick={p.onNextSpeaker}>
+      <button className="badge" title={t.changeSpeaker(name)} aria-label={t.changeSpeaker(name)} onClick={p.onNextSpeaker}>
         <SpeakerIcon />
       </button>
       <div className="line-body">
@@ -149,7 +153,7 @@ function Line(p: LineProps) {
             className="line-text"
             role="button"
             tabIndex={0}
-            title="Bấm để sửa"
+            title={t.clickToEdit}
             onClick={() => p.onEdit(true)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.metaKey) {
@@ -164,19 +168,18 @@ function Line(p: LineProps) {
             <Words tokens={line.tokens} pinyin={p.pinyin} onBreak={(at) => send({ kind: "toggleBreak", id: line.id, at })} />
           </div>
         )}
-        {line.error && <p className="note error">⚠ {line.error}</p>}
-        {line.unknown.length > 0 && <p className="note">⚠ Không có trong từ điển, sẽ đọc từng chữ cái: {line.unknown.join(", ")}</p>}
+        <Warnings line={line} />
       </div>
       <button
         className="icon"
         disabled={!line.ready}
-        aria-label="Nghe từ câu này"
-        title={line.ready ? "Nghe từ câu này" : "Chưa có âm thanh"}
+        aria-label={t.playFromHere}
+        title={line.ready ? t.playFromHere : t.noAudio}
         onClick={() => send({ kind: "play", line: line.id })}
       >
         ▶
       </button>
-      <button className="icon delete" aria-label="Xóa câu" title="Xóa câu" onClick={() => send({ kind: "removeLine", id: line.id })}>
+      <button className="icon delete" aria-label={t.deleteLine} title={t.deleteLine} onClick={() => send({ kind: "removeLine", id: line.id })}>
         ✕
       </button>
     </li>
@@ -185,6 +188,7 @@ function Line(p: LineProps) {
 
 function LineEditor({ text, onSave, onCancel }: { text: string; onSave: (text: string) => void; onCancel: () => void }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const t = useStrings();
   const cancelled = useRef(false);
   useEffect(() => {
     const input = ref.current;
@@ -195,7 +199,7 @@ function LineEditor({ text, onSave, onCancel }: { text: string; onSave: (text: s
     <textarea
       ref={ref}
       className="line-editor"
-      aria-label="Sửa câu"
+      aria-label={t.editLine}
       defaultValue={text}
       rows={1}
       onKeyDown={(e) => {
@@ -215,8 +219,9 @@ function LineEditor({ text, onSave, onCancel }: { text: string; onSave: (text: s
 }
 
 function Composer({ snapshot, conversation, send }: { snapshot: Snapshot; conversation: ConversationView; send: Send }) {
+  const t = useStrings();
   const [text, setText] = useState("");
-  const { speakers, writingAs, lines, pending, id } = conversation;
+  const { speakers, writingAs, lines, pending, unchecked, id } = conversation;
   const generating = snapshot.generating?.conversation === id ? snapshot.generating : null;
   const busyElsewhere = !!snapshot.generating && !generating;
 
@@ -227,13 +232,13 @@ function Composer({ snapshot, conversation, send }: { snapshot: Snapshot; conver
   return (
     <div className="composer">
       <div className="composer-row">
-        <div className="speaker-switch" role="group" aria-label="Viết cho">
+        <div className="speaker-switch" role="group" aria-label={t.writeFor}>
           {speakers.map((s, i) => (
             <button
               key={i}
               className={`badge speaker-${i + 1}`}
               aria-pressed={i === writingAs}
-              aria-label={`Viết cho ${s.name}`}
+              aria-label={t.writeForName(s.name)}
               title={`${s.name} (⌘${i + 1})`}
               onClick={() => send({ kind: "writeAs", index: i })}
             >
@@ -245,8 +250,8 @@ function Composer({ snapshot, conversation, send }: { snapshot: Snapshot; conver
           autoFocus
           value={text}
           rows={Math.min(6, text.split("\n").length)}
-          placeholder={`${speakers[writingAs].name} nói gì? Enter để thêm`}
-          aria-label="Câu mới"
+          placeholder={t.placeholder(speakers[writingAs].name)}
+          aria-label={t.newLine}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -257,29 +262,29 @@ function Composer({ snapshot, conversation, send }: { snapshot: Snapshot; conver
           }}
         />
         <button onClick={add} disabled={!text.trim()}>
-          Thêm
+          {t.add}
         </button>
       </div>
       <div className="composer-row end">
         <span className="progress-text" role="status">
           {generating
-            ? `Đang tạo ${generating.done}/${generating.total} câu`
+            ? t.creating(generating.done, generating.total)
             : busyElsewhere
-              ? "Đang tạo âm thanh cho hội thoại khác"
-              : lines.length > 0 && (pending === 0 ? "Âm thanh đã đủ" : `${pending} câu chưa có âm thanh`)}
+              ? t.busyElsewhere
+              : lines.length > 0 && (pending > 0 ? t.pending(pending) : unchecked > 0 ? t.unchecked(unchecked) : t.audioReady)}
         </span>
         {generating ? (
           <button className="wide" onClick={() => send({ kind: "cancelGenerate" })}>
-            Hủy
+            {t.cancel}
           </button>
         ) : (
           <button
             className="primary wide"
             title="⌘ Enter"
-            disabled={lines.length === 0 || busyElsewhere || snapshot.model.kind !== "ready"}
+            disabled={lines.length === 0 || busyElsewhere || snapshot.voiceModel.status.kind !== "ready"}
             onClick={() => send({ kind: "generate" })}
           >
-            Tạo âm thanh
+            {lines.length > 0 && pending === 0 && unchecked > 0 ? t.checkAudio : t.createAudio}
           </button>
         )}
       </div>

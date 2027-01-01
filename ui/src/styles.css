@@ -212,6 +212,7 @@ progress {
   overflow-y: auto;
 }
 .sidebar li {
+  position: relative;
   display: flex;
   align-items: center;
   border-radius: 8px;
@@ -253,6 +254,12 @@ progress {
 }
 .delete {
   opacity: 0;
+}
+/* Laid over the end of the name, so names get the full width. */
+.sidebar .delete {
+  position: absolute;
+  right: 6px;
+  background: var(--hover);
 }
 li:hover > .delete,
 .delete:focus-visible {
@@ -373,6 +380,8 @@ main {
 }
 .voice-button {
   display: flex;
+  gap: 6px;
+  padding: 7px 8px;
   justify-content: space-between;
   align-items: baseline;
 }
@@ -388,8 +397,8 @@ output {
   text-align: right;
 }
 .speeds .chip {
-  flex: 1;
-  padding: 4px 0;
+  flex: 1 1 auto;
+  padding: 4px 6px;
 }
 .add-speaker {
   border-style: dashed;
@@ -462,6 +471,15 @@ output {
   align-items: center;
   gap: 12px;
 }
+select {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--page);
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+}
 .composer-row.end {
   justify-content: flex-end;
 }
@@ -480,7 +498,15 @@ output {
 }
 .speaker-switch .badge[aria-pressed="true"] {
   background: var(--who);
-  color: #fff;
+  color: var(--page);
+}
+
+.line .note.sound,
+.note.sound {
+  color: var(--who-3);
+}
+.attention {
+  margin-top: 4px;
 }
 
 /* Words */
@@ -628,6 +654,7 @@ dialog::backdrop {
   font-size: 14px;
 }
 .row {
+  min-height: 34px;
   justify-content: space-between;
   gap: 12px;
 }
