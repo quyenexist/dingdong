@@ -1,8 +1,13 @@
 //! All DingDong logic. The desktop shell only forwards commands and events.
+pub mod app;
 pub mod audio;
 pub mod lexicon;
+pub mod model;
 pub mod numbers;
 pub mod pinyin;
+pub mod player;
+pub mod script;
+pub mod store;
 pub mod text;
 pub mod tts;
 pub mod voices;
