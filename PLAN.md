@@ -1,6 +1,6 @@
 # DingDong: app hội thoại text → audio (Rust, macOS)
 
-Repo: `quyenexist/dingdong` (private). **Bước 1, 2, 3, 3b và 3c ở mục 7 đã xong**, tiếp theo là bước 4.
+Repo: `quyenexist/dingdong` (private). **Bước 1, 2, 3, 3b, 3c và 4 ở mục 7 đã xong** (riêng Gemini của bước 4 chưa chạy thật), tiếp theo là bước 5.
 
 **Khả thi: cao cho giọng đọc tự nhiên. Giọng điệu (vui, buồn, thì thầm) dùng Gemini TTS tùy chọn (mục 3).**
 
@@ -40,6 +40,10 @@ Cùng kiểu stack (Tauri, React, Kokoro fp32). License AGPL-3.0: chỉ lấy ý
 - Rust làm gần hết, UI chỉ kết nối và hiển thị. `crates/core`: toàn bộ logic và trạng thái, có test. `src-tauri`: hai lệnh `dispatch` và `export`. `ui` (React): gửi `Action`, vẽ `Snapshot`; kiểu TypeScript sinh từ Rust bằng `ts-rs`.
 - Kịch bản 1-3 người, mỗi dòng `Tên: nội dung`, mỗi người một giọng và tốc độ. Xuất WAV và M4A (`afconvert` có sẵn).
 - AI viết kịch bản theo kiểu takeworks: gọi CLI đã đăng nhập, không cần API key. Claude dùng `claude -p`, ChatGPT dùng `codex exec`, Gemini dùng `agy` (Antigravity CLI). Máy này đã có `claude` và `codex`, chưa có `agy`.
+  - Code: `cli.rs` gọi CLI, `writer.rs` viết nháp → nghe thử → viết lại. Thử từ terminal: `cargo run --example write -- claude chinese 2 "chủ đề" .claude-personal`.
+  - **Nhiều tài khoản Claude** (`~/.claude`, `~/.claude-*`): app không tự đoán, bắt người dùng chọn, vì có thể lỡ dùng tài khoản công ty.
+  - Codex vẫn đọc `~/.codex/AGENTS.md` dù có `--ignore-user-config`, nên app cho nó `CODEX_HOME` tạm với `auth.json` là symlink. Đã thử: Codex ghi xuyên symlink, file đăng nhập thật vẫn được cập nhật.
+  - `agy` không có cờ tắt tool hay bỏ cấu hình người dùng; app chạy ở `--mode default --sandbox`, lệnh cần duyệt sẽ bị từ chối. Viết theo tài liệu, chưa chạy thật.
   - Chạy tách biệt: không tool, không đọc file, không dùng cấu hình hay MCP của người dùng, chạy trong thư mục tạm, có giới hạn thời gian, hủy là tắt cả tiến trình con.
   - App tự tìm CLI, kiểm tra đã đăng nhập chưa, và hiện lệnh cần chạy nếu thiếu (ví dụ `codex login`). App mở từ Finder không có PATH của shell, nên phải tìm cả `~/.local/bin` và `/opt/homebrew/bin`.
   - Đầu vào: chủ đề, ngôn ngữ, trình độ, số người, độ dài. Đầu ra: kịch bản JSON, kiểm tra cấu trúc trước khi dùng.
@@ -106,7 +110,7 @@ NGHE                                       [ Soạn | Nghe ]
 3. ✅ Nghe lại và chấm câu (model SenseVoice, tải tùy chọn 239 MB trong Cài đặt). So theo âm, bỏ qua chữ đồng âm và hư từ. Đo trên 80 clip đọc mới: báo 4; bắt đủ 4 clip hỏng cũ. Xong khi: bắt được câu "project" và câu "大学同学" hỏng ở mục 1 và không báo nhầm trên bộ câu mẫu đọc đúng.
 3b. ✅ Giao diện mặc định tiếng Anh, đổi sang tiếng Việt trong Cài đặt. Thông báo lỗi từ Rust cũng theo ngôn ngữ này. Chữ ở `ui/src/strings.ts`; tính năng mới phải có đủ hai ngôn ngữ.
 3c. ✅ Ô nhập và ô sửa câu (`BreakInput.tsx`) vẽ `/` thành vạch ngắt, có nút chèn. `/` nằm giữa hai chữ Latin hoặc hai chữ số ("and/or", "1/2") là dấu thường; quy tắc này có ở cả `text.rs` và `BreakInput.tsx`, sửa thì sửa cả hai.
-4. AI qua CLI + lượt người nghe thử. Xong khi: `claude` và `codex` tạo được kịch bản thật, `agy` cũng vậy sau khi cài; chưa cài, chưa đăng nhập hay mất mạng đều báo rõ.
+4. ✅ (trừ `agy`) AI qua CLI + lượt người nghe thử. `claude` mất khoảng 7-20 giây, `codex` khoảng 13 giây cho 8 câu. Xong khi: `claude` và `codex` tạo được kịch bản thật, `agy` cũng vậy sau khi cài; chưa cài, chưa đăng nhập hay mất mạng đều báo rõ.
 5. Gemini TTS có giọng điệu. Xong khi: cùng một câu Trung với hai giọng điệu nghe khác nhau rõ, và hội thoại 3 người giữ đúng giọng từng người.
 
 Rủi ro: chữ Hán đa âm đọc sai mà bước nghe lại khó bắt, vì chữ nghe ra có thể vẫn đúng.

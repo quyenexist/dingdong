@@ -6,6 +6,8 @@ Turns a written conversation in Chinese, English or both into audio, offline, on
 - Pinyin taken from the same lexicon the voice reads.
 - Numbers are spelled out, and words without a known pronunciation are flagged.
 - Optional listening check: a speech recognizer plays the first listener and points out words that sound wrong.
+- Optional scripts written by AI: a draft, a check by a first-time listener, one rewrite. Uses the login of an
+  installed `claude`, `codex` or `agy` program, no API key. `agy` is untested.
 - Interface in English (default) or Vietnamese.
 - Chat-style playback that follows the line being read. Exports M4A and WAV.
 
@@ -13,7 +15,7 @@ Turns a written conversation in Chinese, English or both into audio, offline, on
 
 | Path | Role |
 | --- | --- |
-| `crates/core` | All logic and state: script, text, phonemes, voice, playback, storage |
+| `crates/core` | All logic and state: script, text, phonemes, voice, playback, storage, AI writing |
 | `src-tauri` | Thin desktop shell with two commands, `dispatch` and `export` |
 | `ui` | React view. Sends an `Action`, draws the `Snapshot` |
 | `ui/src/bindings` | TypeScript types generated from Rust by `cargo test` |
