@@ -1,7 +1,10 @@
 //! All DingDong logic. The desktop shell only forwards commands and events.
+pub mod audio;
+pub mod lexicon;
 pub mod numbers;
 pub mod pinyin;
 pub mod text;
+pub mod tts;
 pub mod voices;
 
 #[derive(Debug, thiserror::Error)]
