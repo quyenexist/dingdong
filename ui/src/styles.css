@@ -251,16 +251,6 @@ progress {
   stroke-width: 1.8;
   stroke-linecap: round;
 }
-.avatar {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--bubble-1);
-  font-size: 14px;
-}
 .delete {
   opacity: 0;
 }
@@ -365,18 +355,16 @@ main {
 .speakers {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px;
+  padding: 0 12px 12px;
   overflow-y: auto;
   border-right: 1px solid var(--line);
 }
 .card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  gap: 6px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
 }
 .card-head,
 .speed-fine,
@@ -389,10 +377,11 @@ main {
 }
 .voice-button {
   display: flex;
-  gap: 6px;
-  padding: 7px 8px;
   justify-content: space-between;
   align-items: baseline;
+  gap: 6px;
+  padding: 5px 6px;
+  border: 0;
 }
 small {
   color: var(--sub);
@@ -410,6 +399,7 @@ output {
   padding: 4px 6px;
 }
 .add-speaker {
+  margin-top: 12px;
   border-style: dashed;
   color: var(--sub);
 }
@@ -717,19 +707,10 @@ dialog::backdrop {
   background: #b3152a;
 }
 
-/* Narrow window: the list of conversations shrinks to initials. */
+/* Narrow window: the list of conversations gives up space, long names are cut. */
 @media (max-width: 1000px) {
   .app {
-    grid-template-columns: 64px minmax(0, 1fr);
-  }
-  .sidebar h1,
-  .sidebar .name,
-  .sidebar .delete {
-    display: none;
-  }
-  .sidebar .open,
-  .side-action {
-    justify-content: center;
+    grid-template-columns: 140px minmax(0, 1fr);
   }
 }
 @media (prefers-reduced-motion: no-preference) {

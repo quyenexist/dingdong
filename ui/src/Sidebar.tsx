@@ -23,9 +23,6 @@ export function Sidebar({ snapshot, send, onSettings }: Props) {
               aria-current={c.id === snapshot.current?.id}
               onClick={() => send({ kind: "openConversation", id: c.id })}
             >
-              <span className="avatar" aria-hidden="true">
-                {[...c.title][0]}
-              </span>
               <span className="name">{c.title}</span>
             </button>
             <button className="icon delete" aria-label={t.deleteNamed(c.title)} onClick={() => setDeleting(c)}>
