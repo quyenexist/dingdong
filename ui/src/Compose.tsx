@@ -5,7 +5,7 @@ import type { Playback } from "./bindings/Playback";
 import type { Snapshot } from "./bindings/Snapshot";
 import type { Send } from "./bridge";
 import { BreakInput, insertBreak } from "./BreakInput";
-import { BreakIcon } from "./Icons";
+import { BreakIcon, SyncIcon } from "./Icons";
 import { SpeakerIcon } from "./Speaker";
 import { SpeakerCard } from "./SpeakerCard";
 import { useStrings } from "./strings";
@@ -48,6 +48,7 @@ export function Compose({ snapshot, conversation, playback, editing, setEditing,
         )}
       </aside>
       <section className="script" aria-label={t.script}>
+        {lines.length > 0 && <AudioStatus snapshot={snapshot} conversation={conversation} send={send} />}
         {lines.length === 0 ? (
           <div className="empty">
             <p>{t.scriptHint}</p>
@@ -81,7 +82,7 @@ export function Compose({ snapshot, conversation, playback, editing, setEditing,
             ))}
           </ol>
         )}
-        <Composer snapshot={snapshot} conversation={conversation} send={send} />
+        <Composer conversation={conversation} send={send} />
       </section>
     </div>
   );
@@ -221,13 +222,11 @@ function LineEditor({ text, onSave, onCancel }: { text: string; onSave: (text: s
   );
 }
 
-function Composer({ snapshot, conversation, send }: { snapshot: Snapshot; conversation: ConversationView; send: Send }) {
+function Composer({ conversation, send }: { conversation: ConversationView; send: Send }) {
   const t = useStrings();
   const input = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState("");
-  const { speakers, writingAs, lines, pending, unchecked, id } = conversation;
-  const generating = snapshot.generating?.conversation === id ? snapshot.generating : null;
-  const busyElsewhere = !!snapshot.generating && !generating;
+  const { speakers, writingAs } = conversation;
 
   const add = async () => {
     if (text.trim() && (await send({ kind: "addText", text }))) setText("");
@@ -250,6 +249,18 @@ function Composer({ snapshot, conversation, send }: { snapshot: Snapshot; conver
             </button>
           ))}
         </div>
+        <span className="divider" />
+        <button
+          className="icon"
+          aria-label={t.addBreak}
+          title={`${t.addBreak} ( / )`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => input.current && insertBreak(input.current)}
+        >
+          <BreakIcon />
+        </button>
+      </div>
+      <div className="composer-row">
         <BreakInput
           inputRef={input}
           className="composer-input"
@@ -266,42 +277,50 @@ function Composer({ snapshot, conversation, send }: { snapshot: Snapshot; conver
             }
           }}
         />
-        <button
-          className="icon"
-          aria-label={t.addBreak}
-          title={`${t.addBreak} ( / )`}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => input.current && insertBreak(input.current)}
-        >
-          <BreakIcon />
-        </button>
         <button onClick={add} disabled={!text.trim()}>
           {t.add}
         </button>
       </div>
-      <div className="composer-row end">
-        <span className="progress-text" role="status">
-          {generating
-            ? t.creating(generating.done, generating.total)
-            : busyElsewhere
-              ? t.busyElsewhere
-              : lines.length > 0 && (pending > 0 ? t.pending(pending) : unchecked > 0 ? t.unchecked(unchecked) : t.audioReady)}
-        </span>
-        {generating ? (
-          <button className="wide" onClick={() => send({ kind: "cancelGenerate" })}>
-            {t.cancel}
-          </button>
-        ) : (
-          <button
-            className="primary wide"
-            title="⌘ Enter"
-            disabled={lines.length === 0 || busyElsewhere || snapshot.voiceModel.status.kind !== "ready"}
-            onClick={() => send({ kind: "generate" })}
-          >
-            {lines.length > 0 && pending === 0 && unchecked > 0 ? t.checkAudio : t.createAudio}
-          </button>
-        )}
-      </div>
+    </div>
+  );
+}
+
+/** What is left to do before every line can be heard, with the button that does it. */
+function AudioStatus({ snapshot, conversation, send }: { snapshot: Snapshot; conversation: ConversationView; send: Send }) {
+  const t = useStrings();
+  const { pending, unchecked, id } = conversation;
+  const generating = snapshot.generating?.conversation === id ? snapshot.generating : null;
+  const busyElsewhere = !!snapshot.generating && !generating;
+  const action = pending === 0 && unchecked > 0 ? t.checkAudio : t.createAudio;
+
+  return (
+    <div className="audio-status">
+      <span role="status">
+        {generating
+          ? t.creating(generating.done, generating.total)
+          : busyElsewhere
+            ? t.busyElsewhere
+            : pending > 0
+              ? t.pending(pending)
+              : unchecked > 0
+                ? t.unchecked(unchecked)
+                : t.audioReady}
+      </span>
+      {generating ? (
+        <button className="icon" aria-label={t.cancel} title={t.cancel} onClick={() => send({ kind: "cancelGenerate" })}>
+          ✕
+        </button>
+      ) : (
+        <button
+          className="icon"
+          aria-label={action}
+          title={`${action} (⌘ Enter)`}
+          disabled={busyElsewhere || snapshot.voiceModel.status.kind !== "ready"}
+          onClick={() => send({ kind: "generate" })}
+        >
+          <SyncIcon />
+        </button>
+      )}
     </div>
   );
 }

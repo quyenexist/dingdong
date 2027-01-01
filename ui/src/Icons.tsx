@@ -21,6 +21,12 @@ export const BreakIcon = () => (
   </Icon>
 );
 
+export const SyncIcon = () => (
+  <Icon>
+    <path d="M20 11a8 8 0 0 0-14.5-3.5L4 9.5M4 4.5v5h5M4 13a8 8 0 0 0 14.5 3.5l1.5-2M20 19.5v-5h-5" />
+  </Icon>
+);
+
 export const SettingsIcon = () => (
   <Icon>
     <path d="M3 7h9M18 7h3M3 17h3M12 17h9" />

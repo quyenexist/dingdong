@@ -52,12 +52,13 @@ Theo [LINE Design System for Messenger](https://designsystem.line.me/LDSM/compon
 SOẠN                                       [ Soạn | Nghe ]
 +-------------+-----------------------+------------------------------+
 | Hội thoại   | NGƯỜI NÓI             | LỜI THOẠI     [Viết bằng AI] |
-|             | (1) Lan               | (1) 你好，你想喝什么？       |
+|             | (1) Lan               | 3 câu chưa có âm thanh   [⟳] |
+|             |                       | (1) 你好，你想喝什么？       |
 | Quán cà phê |     Giọng nữ 1 ▾   ▶  | (2) A latte, please.         |
 | Phỏng vấn   | (2) Tom               | (1) 这个 project 很...    ⚠  |
 |             |     Giọng nam 2 ▾  ▶  |------------------------------|
-|             | (3) + Thêm người      | (1)(2)(3)  Nhập câu...   [+] |
-| + Mới       |                       |              [Tạo âm thanh]  |
+|             | (3) + Thêm người      | (1)(2)(3) | [ngắt]           |
+| + Mới       |                       | Nhập câu...           [Thêm] |
 +-------------+-----------------------+------------------------------+
 
 NGHE                                       [ Soạn | Nghe ]
@@ -82,7 +83,7 @@ NGHE                                       [ Soạn | Nghe ]
 
 **Phong cách lấy từ LINE**
 - Màu: xanh `#06C755` cho nút chính và trạng thái bật; đỏ `#FF334B` cho xóa; chữ `#111111`, chữ phụ `#777777`, đường kẻ `#EFEFEF`, nền phụ `#F5F5F5`. Chế độ tối: chữ trắng, nền `#111111`/`#1F1F1F`.
-- Mỗi màn hình chỉ một nút xanh đặc, nằm bên phải (Soạn: "Tạo âm thanh"; Nghe: "Xuất file"); nút phụ kiểu viền xám.
+- Mỗi màn hình chỉ một nút xanh đặc, nằm bên phải (Nghe: "Xuất file"); nút phụ kiểu viền xám. Màn Soạn không có nút xanh: tạo âm thanh là icon đồng bộ trong dòng thông báo ở đầu danh sách câu.
 - Nút bo góc nhẹ; bong bóng và chip bo tròn; phẳng, không đổ bóng nặng, không gradient.
 - Font hệ thống (Hán: PingFang SC). Tên hội thoại 19 đậm, lời thoại 16, chữ phụ 13, không nhỏ hơn 12. Lề 16.
 - Chip bo tròn để lọc; toast tối mờ cho "Đã xuất file"; popup giữa màn hình chỉ cho việc cần xác nhận.
