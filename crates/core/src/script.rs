@@ -1,5 +1,5 @@
 //! The conversation itself and every edit that can be made to it.
-use crate::text::BREAK;
+use crate::text::{BREAK, is_break};
 use crate::voices;
 use crate::{Language, Result, user};
 use serde::{Deserialize, Serialize};
@@ -234,9 +234,9 @@ impl Conversation {
         if at == 0 || at >= chars.len() {
             return Ok(());
         }
-        if chars[at] == BREAK {
+        if is_break(&chars, at) {
             chars.remove(at);
-        } else if chars[at - 1] == BREAK {
+        } else if is_break(&chars, at - 1) {
             chars.remove(at - 1);
         } else {
             chars.insert(at, BREAK);

@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Bump when the same text would produce different audio, so old cache files are ignored.
-pub const PIPELINE: &str = "kokoro-multi-lang-v1_0/1";
+pub const PIPELINE: &str = "kokoro-multi-lang-v1_0/2";
 
 pub struct Engine(OfflineTts);
 

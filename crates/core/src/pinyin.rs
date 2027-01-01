@@ -1,6 +1,6 @@
 //! Splits a line into tokens for display, with pinyin over each Chinese character.
 use crate::numbers::is_han;
-use crate::text::BREAK;
+use crate::text::{BREAK, is_break};
 use pinyin::ToPinyin;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -29,7 +29,7 @@ pub fn tokens(line: &str) -> Vec<Token> {
     let mut out: Vec<Token> = vec![];
     let mut i = 0;
     while i < chars.len() {
-        if chars[i] == BREAK {
+        if is_break(&chars, i) {
             out.push(Token { text: BREAK.into(), pinyin: None, at: i, is_break: true });
             i += 1;
         } else if is_han(chars[i]) {
@@ -41,7 +41,7 @@ pub fn tokens(line: &str) -> Vec<Token> {
         } else {
             // A word with its trailing space, so lines can wrap between words.
             let start = i;
-            while i < chars.len() && chars[i] != BREAK && !is_han(chars[i]) {
+            while i < chars.len() && !is_break(&chars, i) && !is_han(chars[i]) {
                 i += 1;
                 if chars[i - 1].is_whitespace() {
                     break;
