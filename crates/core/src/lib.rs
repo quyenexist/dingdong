@@ -1,6 +1,7 @@
 //! All DingDong logic. The desktop shell only forwards commands and events.
 pub mod app;
 pub mod audio;
+pub mod cli;
 pub mod lexicon;
 pub mod listen;
 pub mod model;
@@ -12,6 +13,7 @@ pub mod store;
 pub mod text;
 pub mod tts;
 pub mod voices;
+pub mod writer;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

@@ -1,6 +1,7 @@
 //! The conversation itself and every edit that can be made to it.
 use crate::text::{BREAK, is_break};
 use crate::voices;
+use crate::writer::{Draft, ScriptLanguage};
 use crate::{Language, Result, user};
 use serde::{Deserialize, Serialize};
 
@@ -10,6 +11,7 @@ const MIN_SPEED: f32 = 0.5;
 /// Anything faster is too hard to follow.
 const MAX_SPEED: f32 = 1.2;
 const DEFAULT_VOICES: [&str; MAX_SPEAKERS] = ["zf_xiaobei", "zm_yunjian", "zf_xiaoxiao"];
+const ENGLISH_VOICES: [&str; MAX_SPEAKERS] = ["af_heart", "am_michael", "bf_emma"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Speaker {
@@ -40,7 +42,7 @@ pub struct Conversation {
 impl Conversation {
     pub fn new(id: String, language: Language) -> Self {
         let speakers = (0..2).map(|i| default_speaker(i, language)).collect();
-        let title = language.pick("New conversation", "Hội thoại mới").into();
+        let title = default_title(language).into();
         Self { id, title, speakers, lines: vec![], next_line: 1, writing_as: 0 }
     }
 
@@ -159,6 +161,41 @@ impl Conversation {
         Ok(())
     }
 
+    /// Speakers for a written script. Everyone keeps their voice unless it reads the language badly.
+    pub fn cast(&self, count: usize, language: ScriptLanguage) -> Vec<Speaker> {
+        let english = language == ScriptLanguage::English;
+        (0..count.min(MAX_SPEAKERS))
+            .map(|i| {
+                let mut speaker = self.speakers.get(i).cloned().unwrap_or_else(|| default_speaker(i, Language::En));
+                let fits = voices::find(&speaker.voice).is_some_and(|v| (v.lang != "zh") == english);
+                if !fits {
+                    speaker.voice = if english { ENGLISH_VOICES[i] } else { DEFAULT_VOICES[i] }.into();
+                }
+                speaker
+            })
+            .collect()
+    }
+
+    /// Put a written script in place of all lines. A title the user chose stays.
+    pub fn use_draft(&mut self, draft: &Draft, language: ScriptLanguage) -> Result<()> {
+        let mut speakers = self.cast(draft.speakers.len(), language);
+        for (speaker, name) in speakers.iter_mut().zip(&draft.speakers) {
+            speaker.name = name.clone();
+        }
+        self.speakers = speakers;
+        self.lines.clear();
+        for line in &draft.lines {
+            self.lines.push(Line { id: self.next_line, speaker: line.speaker - 1, text: clean(&line.text) });
+            self.next_line += 1;
+        }
+        self.writing_as = 0;
+        let untitled = [Language::En, Language::Vi].iter().any(|l| self.title == default_title(*l));
+        if untitled && !draft.title.is_empty() {
+            self.rename(&draft.title)?;
+        }
+        Ok(())
+    }
+
     /// New speaker names in a pasted script. A single line such as "时间：三点" is plain text.
     fn names_in(&self, rows: &[&str]) -> Result<Vec<String>> {
         let all_named = rows.len() > 1 && rows.iter().all(|r| split_name(r).is_some());
@@ -247,6 +284,10 @@ impl Conversation {
         line.text = chars.into_iter().collect();
         Ok(())
     }
+}
+
+fn default_title(language: Language) -> &'static str {
+    language.pick("New conversation", "Hội thoại mới")
 }
 
 fn default_speaker(index: usize, language: Language) -> Speaker {
@@ -338,6 +379,27 @@ mod tests {
         assert_eq!(c.lines[0].text, "我昨天在家");
         c.toggle_break(1, 0).unwrap();
         assert_eq!(c.lines[0].text, "我昨天在家");
+    }
+
+    #[test]
+    fn a_written_script_replaces_the_lines() {
+        use crate::writer::DraftLine;
+        let mut c = blank();
+        c.add_text("Lan: 一\nTom: 二\nMai: 三").unwrap();
+        let mine = Speaker { name: "Tom".into(), voice: "zm_yunxi".into(), speed: 1.0 };
+        c.update_speaker(1, mine).unwrap();
+        let lines = vec![DraftLine { speaker: 2, text: "你好".into() }, DraftLine { speaker: 1, text: "好".into() }];
+        let draft = Draft { title: "茶".into(), speakers: vec!["小兰".into(), "大伟".into()], lines };
+        let mut chinese = c.clone();
+        chinese.use_draft(&draft, ScriptLanguage::Chinese).unwrap();
+        assert_eq!(chinese.title, "茶");
+        assert_eq!(chinese.lines.iter().map(|l| (l.id, l.speaker)).collect::<Vec<_>>(), [(4, 1), (5, 0)]);
+        assert_eq!(chinese.speakers.len(), 2);
+        let second = &chinese.speakers[1];
+        assert_eq!((second.name.as_str(), second.voice.as_str(), second.speed), ("大伟", "zm_yunxi", 1.0));
+        c.rename("Mine").unwrap();
+        c.use_draft(&draft, ScriptLanguage::English).unwrap();
+        assert_eq!((c.title.as_str(), c.speakers[1].voice.as_str()), ("Mine", "am_michael"));
     }
 
     #[test]

@@ -2,12 +2,22 @@
 import type { ConversationView } from "./ConversationView";
 import type { Generating } from "./Generating";
 import type { ModelView } from "./ModelView";
+import type { ProviderView } from "./ProviderView";
 import type { Settings } from "./Settings";
 import type { Summary } from "./Summary";
 import type { Voice } from "./Voice";
+import type { WritingView } from "./WritingView";
 
 export type Snapshot = { conversations: Array<Summary>, current: ConversationView | null, voices: Array<Voice>, voiceModel: ModelView, listenerModel: ModelView, generating: Generating | null, 
 /**
  * Voice whose sample is being prepared.
  */
-preparingVoice: string | null, settings: Settings, };
+preparingVoice: string | null, settings: Settings, providers: Array<ProviderView>, 
+/**
+ * Script being written for the open conversation, or waiting to be used.
+ */
+writing: WritingView | null, 
+/**
+ * A script for another conversation is being written.
+ */
+writingElsewhere: boolean, };

@@ -1,4 +1,5 @@
 //! Conversations and settings as JSON files, generated clips as WAV files.
+use crate::cli::Provider;
 use crate::listen::Check;
 use crate::model::Model;
 use crate::script::{Conversation, Speaker};
@@ -20,11 +21,22 @@ pub struct Settings {
     /// Seconds of silence between two lines.
     pub turn_pause: f32,
     pub current: Option<String>,
+    /// Who writes scripts.
+    pub provider: Provider,
+    /// Which Claude login to use when there are several.
+    pub claude_account: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { language: Language::En, show_pinyin: true, turn_pause: 0.5, current: None }
+        Self {
+            language: Language::En,
+            show_pinyin: true,
+            turn_pause: 0.5,
+            current: None,
+            provider: Provider::Claude,
+            claude_account: None,
+        }
     }
 }
 

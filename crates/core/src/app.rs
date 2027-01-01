@@ -1,4 +1,5 @@
 //! Application state. The UI sends an [`Action`] and draws the [`Snapshot`] it gets back.
+use crate::cli::{Ask, Cli, CliStatus, Provider, ProviderView};
 use crate::lexicon::Lexicon;
 use crate::listen::{Check, Listener};
 use crate::model::{self, Model, ModelStatus};
@@ -8,6 +9,7 @@ use crate::script::{Conversation, Speaker};
 use crate::store::{Settings, Store, clip_key};
 use crate::tts::Engine;
 use crate::voices::{self, VOICES, Voice};
+use crate::writer::{self, Brief, Draft, DraftLine, ScriptLanguage, Stage, Step};
 use crate::{Error, Language, Result, audio, user};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -101,6 +103,21 @@ pub enum Action {
     SetTurnPause {
         seconds: f32,
     },
+    /// Look again which AI programs are installed and signed in.
+    CheckProviders,
+    SetProvider {
+        provider: Provider,
+    },
+    SetClaudeAccount {
+        id: String,
+    },
+    /// Have the chosen AI write a script for the open conversation.
+    WriteScript {
+        brief: Brief,
+    },
+    CancelWriting,
+    /// Replace the open conversation with the written script.
+    UseDraft,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -116,6 +133,31 @@ pub struct Snapshot {
     /// Voice whose sample is being prepared.
     pub preparing_voice: Option<String>,
     pub settings: Settings,
+    pub providers: Vec<ProviderView>,
+    /// Script being written for the open conversation, or waiting to be used.
+    pub writing: Option<WritingView>,
+    /// A script for another conversation is being written.
+    pub writing_elsewhere: bool,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct WritingView {
+    /// Nothing when the AI has stopped.
+    pub stage: Option<Stage>,
+    pub title: String,
+    pub speakers: Vec<String>,
+    pub lines: Vec<DraftLineView>,
+    /// The script is whole and can be used.
+    pub usable: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct DraftLineView {
+    pub speaker: usize,
+    pub tokens: Vec<Token>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -229,10 +271,23 @@ impl Hear for Listener {
 struct Loaders {
     speak: fn(&Path) -> Result<Box<dyn Speak>>,
     hear: fn(&Path) -> Result<Box<dyn Hear>>,
+    ask: fn(Provider, Option<String>) -> Result<Box<dyn Ask>>,
 }
 
-const MODELS: Loaders =
-    Loaders { speak: |dir| Ok(Box::new(Engine::load(dir)?)), hear: |dir| Ok(Box::new(Listener::load(dir)?)) };
+const MODELS: Loaders = Loaders {
+    speak: |dir| Ok(Box::new(Engine::load(dir)?)),
+    hear: |dir| Ok(Box::new(Listener::load(dir)?)),
+    ask: |provider, account| Ok(Box::new(Cli::open(provider, account)?)),
+};
+
+/// A script the AI is writing or has written, kept apart until the user takes it.
+struct Writing {
+    language: ScriptLanguage,
+    stage: Option<Stage>,
+    draft: Draft,
+    usable: bool,
+    error: Option<String>,
+}
 
 /// One line to work on: make its audio, listen to it, or both.
 struct Job {
@@ -257,6 +312,11 @@ struct State {
     errors: HashMap<String, String>,
     clip_seconds: HashMap<String, f32>,
     checks: HashMap<String, Check>,
+    providers: Vec<ProviderView>,
+    /// By conversation.
+    writings: HashMap<String, Writing>,
+    /// Conversation the AI is busy with.
+    writing_for: Option<String>,
 }
 
 /// What is loaded in the player: a voice sample, or lines with their start times.
@@ -277,6 +337,7 @@ struct Shared {
     cancel_generate: AtomicBool,
     cancel_voice_download: AtomicBool,
     cancel_listener_download: AtomicBool,
+    cancel_writing: AtomicBool,
     emit: Emit,
 }
 
@@ -330,6 +391,9 @@ impl App {
             errors: HashMap::new(),
             clip_seconds: HashMap::new(),
             checks: HashMap::new(),
+            providers: vec![],
+            writings: HashMap::new(),
+            writing_for: None,
         }));
         let now_playing = Arc::new(Mutex::new(HashMap::new()));
         let (tracks, report, fail, shown) = (now_playing.clone(), emit.clone(), emit.clone(), state.clone());
@@ -355,6 +419,7 @@ impl App {
             cancel_generate: AtomicBool::new(false),
             cancel_voice_download: AtomicBool::new(false),
             cancel_listener_download: AtomicBool::new(false),
+            cancel_writing: AtomicBool::new(false),
             emit,
         })))
     }
@@ -418,6 +483,20 @@ impl App {
                 state.settings.turn_pause = seconds.clamp(0.0, 2.0);
                 shared.store.save_settings(&state.settings)?;
             }
+            Action::CheckProviders => self.check_providers(),
+            Action::SetProvider { provider } => {
+                let mut state = lock(&shared.state);
+                state.settings.provider = provider;
+                shared.store.save_settings(&state.settings)?;
+            }
+            Action::SetClaudeAccount { id } => {
+                let mut state = lock(&shared.state);
+                state.settings.claude_account = Some(id);
+                shared.store.save_settings(&state.settings)?;
+            }
+            Action::WriteScript { brief } => self.write_script(brief)?,
+            Action::CancelWriting => shared.cancel_writing.store(true, Ordering::Relaxed),
+            Action::UseDraft => self.use_draft()?,
         }
         shared.publish();
         Ok(())
@@ -454,6 +533,10 @@ impl App {
         let mut state = lock(&self.0.state);
         self.0.store.delete(id)?;
         state.conversations.retain(|c| c.id != id);
+        state.writings.remove(id);
+        if state.writing_for.as_deref() == Some(id) {
+            self.0.cancel_writing.store(true, Ordering::Relaxed);
+        }
         if state.settings.current.as_deref() == Some(id) {
             self.0.player.stop();
             state.settings.current = state.conversations.first().map(|c| c.id.clone());
@@ -535,6 +618,96 @@ impl App {
                 (shared.emit)(Event::Generated(conversation));
             }
         });
+        Ok(())
+    }
+
+    fn check_providers(&self) {
+        {
+            let mut state = lock(&self.0.state);
+            if state.providers.iter().any(|p| p.status == CliStatus::Checking) {
+                return;
+            }
+            state.providers = Provider::ALL.map(ProviderView::checking).to_vec();
+        }
+        for (i, provider) in Provider::ALL.into_iter().enumerate() {
+            let app = self.clone();
+            std::thread::spawn(move || {
+                let view = ProviderView::check(provider);
+                lock(&app.0.state).providers[i] = view;
+                app.0.publish();
+            });
+        }
+    }
+
+    fn write_script(&self, brief: Brief) -> Result<()> {
+        writer::check(&brief)?;
+        let shared = &self.0;
+        let (id, women, ai) = {
+            let mut state = lock(&shared.state);
+            if state.writing_for.is_some() {
+                return user("A script is already being written", "Đang viết một kịch bản khác");
+            }
+            let Some(current) = state.current() else {
+                return user("No conversation is open", "Chưa mở hội thoại nào");
+            };
+            let id = current.id.clone();
+            let cast = current.cast(brief.speakers, brief.language);
+            let women: Vec<bool> = cast.iter().map(|s| voices::find(&s.voice).is_some_and(|v| v.female)).collect();
+            let ai = (shared.load.ask)(state.settings.provider, state.claude_account()?)?;
+            let (language, stage) = (brief.language, Some(Stage::Drafting));
+            let writing = Writing { language, stage, draft: Draft::default(), usable: false, error: None };
+            state.writings.insert(id.clone(), writing);
+            state.writing_for = Some(id.clone());
+            shared.cancel_writing.store(false, Ordering::Relaxed);
+            (id, women, ai)
+        };
+        let app = self.clone();
+        std::thread::spawn(move || {
+            let shared = &app.0;
+            // Gone when the conversation was deleted meanwhile.
+            let update = |change: &mut dyn FnMut(&mut Writing)| {
+                if let Some(writing) = lock(&shared.state).writings.get_mut(&id) {
+                    change(writing);
+                }
+                shared.publish();
+            };
+            let result = writer::write(ai.as_ref(), &brief, &women, &shared.cancel_writing, &mut |step| match step {
+                Step::Stage(stage) => update(&mut |w| w.stage = Some(stage)),
+                Step::Lines(lines) => update(&mut |w| w.draft.lines = lines.clone()),
+                Step::Draft(draft) => update(&mut |w| (w.draft, w.usable) = (draft.clone(), true)),
+            });
+            let mut state = lock(&shared.state);
+            state.writing_for = None;
+            let language = state.settings.language;
+            let cancelled = matches!(result, Err(Error::Cancelled));
+            if let Some(writing) = state.writings.get_mut(&id) {
+                writing.stage = None;
+                match result {
+                    Ok(draft) => writing.draft = draft,
+                    Err(Error::Cancelled) => {}
+                    Err(e) => writing.error = Some(e.text(language)),
+                }
+                if cancelled && !writing.usable {
+                    state.writings.remove(&id);
+                }
+            }
+            drop(state);
+            shared.publish();
+        });
+        Ok(())
+    }
+
+    fn use_draft(&self) -> Result<()> {
+        let (id, draft, language) = {
+            let state = lock(&self.0.state);
+            let current = state.current().and_then(|c| Some((c.id.clone(), state.writings.get(&c.id)?)));
+            match current {
+                Some((id, w)) if w.usable && w.stage.is_none() => (id, w.draft.clone(), w.language),
+                _ => return user("There is no finished script", "Chưa có kịch bản hoàn chỉnh"),
+            }
+        };
+        self.edit(|c| c.use_draft(&draft, language))?;
+        lock(&self.0.state).writings.remove(&id);
         Ok(())
     }
 
@@ -752,6 +925,20 @@ impl Shared {
     }
 }
 
+impl Writing {
+    fn view(&self) -> WritingView {
+        let line = |l: &DraftLine| DraftLineView { speaker: l.speaker.saturating_sub(1), tokens: tokens(&l.text) };
+        WritingView {
+            stage: self.stage,
+            title: self.draft.title.clone(),
+            speakers: self.draft.speakers.clone(),
+            lines: self.draft.lines.iter().map(line).collect(),
+            usable: self.usable,
+            error: self.error.clone(),
+        }
+    }
+}
+
 impl State {
     fn current_index(&self) -> Option<usize> {
         let id = self.settings.current.as_ref()?;
@@ -760,6 +947,20 @@ impl State {
 
     fn current(&self) -> Option<&Conversation> {
         self.current_index().map(|i| &self.conversations[i])
+    }
+
+    /// The Claude login to write with. Never guessed: the wrong one may belong to an employer.
+    fn claude_account(&self) -> Result<Option<String>> {
+        if self.settings.provider != Provider::Claude {
+            return Ok(None);
+        }
+        let accounts = self.providers.iter().find(|p| p.provider == Provider::Claude).map_or(&[][..], |p| &p.accounts);
+        let chosen = self.settings.claude_account.as_ref().filter(|id| accounts.iter().any(|a| a.id == **id));
+        match (chosen, accounts) {
+            (Some(id), _) => Ok(Some(id.clone())),
+            (None, [only]) => Ok(Some(only.id.clone())),
+            _ => user("Choose a Claude account first", "Hãy chọn tài khoản Claude trước"),
+        }
     }
 
     fn status(&mut self, model: Model) -> &mut ModelStatus {
@@ -801,6 +1002,9 @@ impl State {
             generating: self.generating.clone(),
             preparing_voice: self.preparing_voice.clone(),
             settings: self.settings.clone(),
+            providers: self.providers.clone(),
+            writing: self.settings.current.as_ref().and_then(|id| self.writings.get(id)).map(Writing::view),
+            writing_elsewhere: self.writing_for.is_some() && self.writing_for != self.settings.current,
         }
     }
 
@@ -877,6 +1081,8 @@ fn new_id(existing: &[Conversation]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli::{Account, Question};
+    use crate::writer::{Length, Level};
     use std::sync::mpsc::{Receiver, channel};
     use std::time::Duration;
 
@@ -901,6 +1107,27 @@ mod tests {
         }
     }
 
+    /// Writes one line naming its account. On the topic "slow" it then listens until cancelled.
+    struct FakeWriter(Option<String>);
+    impl Ask for FakeWriter {
+        fn ask(&self, question: &Question, cancel: &AtomicBool, _: &mut dyn FnMut(&str)) -> Result<String> {
+            if question.schema["properties"]["remarks"].is_null() {
+                let slow = if question.text.contains("slow") { "slow" } else { "quick" };
+                let text = format!("{slow} {}", self.0.as_deref().unwrap_or_default());
+                return Ok(format!(
+                    r#"{{"title":"T","speakers":["A","B"],"lines":[{{"speaker":2,"text":"{text}"}}]}}"#
+                ));
+            }
+            while question.text.contains("slow") {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(Error::Cancelled);
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Ok(r#"{"remarks":[]}"#.into())
+        }
+    }
+
     struct Harness {
         app: App,
         events: Receiver<Event>,
@@ -916,7 +1143,11 @@ mod tests {
             dir.path(),
             dir.path(),
             emit,
-            Loaders { speak: |_| Ok(Box::new(Fake)), hear: |_| Ok(Box::new(FakeEar)) },
+            Loaders {
+                speak: |_| Ok(Box::new(Fake)),
+                hear: |_| Ok(Box::new(FakeEar)),
+                ask: |_, account| Ok(Box::new(FakeWriter(account))),
+            },
         )
         .unwrap();
         lock(&app.0.state).voice_model = ModelStatus::Ready;
@@ -934,6 +1165,31 @@ mod tests {
             self.app.dispatch(Action::Generate).unwrap();
             self.wait_idle();
             self.events.try_iter().any(|e| matches!(e, Event::Generated(_)))
+        }
+
+        fn sign_in(&self, accounts: &[&str]) {
+            let accounts = accounts.iter().map(|id| Account { id: (*id).into(), label: (*id).into() }).collect();
+            let view = ProviderView { accounts, status: CliStatus::Ready, ..ProviderView::checking(Provider::Claude) };
+            lock(&self.app.0.state).providers = vec![view];
+        }
+
+        fn write(&self, topic: &str) -> Result<()> {
+            let (language, level, length) = (ScriptLanguage::Chinese, Level::Beginner, Length::Short);
+            self.app.dispatch(Action::WriteScript {
+                brief: Brief { topic: topic.into(), language, level, speakers: 2, length },
+            })
+        }
+
+        fn writing(&self) -> Option<WritingView> {
+            lock(&self.app.0.state).snapshot(&self.app.0.store).writing
+        }
+
+        fn wait_writing(&self, done: fn(&WritingView) -> bool) {
+            let start = std::time::Instant::now();
+            while !self.writing().is_some_and(|w| done(&w)) {
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
 
         fn wait_idle(&self) {
@@ -1019,6 +1275,55 @@ mod tests {
         let at =
             |position| locate(&tracks, Progress { track: "t".into(), position, duration: 3.0, playing: true }).line;
         assert_eq!((at(0.2), at(1.4), at(1.5)), (Some(7), Some(7), Some(9)));
+    }
+
+    #[test]
+    fn a_written_script_waits_until_it_is_taken() {
+        let h = start("一");
+        h.sign_in(&[".claude"]);
+        assert!(h.write(" ").is_err());
+        h.write("tea").unwrap();
+        h.wait_writing(|w| w.stage.is_none());
+        assert_eq!(h.view().lines[0].text, "一");
+        h.app.dispatch(Action::UseDraft).unwrap();
+        assert_eq!(h.view().lines[0].text, "quick .claude");
+        assert!(h.writing().is_none());
+        assert!(h.app.dispatch(Action::UseDraft).is_err());
+    }
+
+    #[test]
+    fn several_claude_accounts_need_a_choice() {
+        let h = start("一");
+        h.sign_in(&[".claude", ".claude-me"]);
+        assert!(h.write("tea").is_err());
+        h.app.dispatch(Action::SetClaudeAccount { id: ".claude-me".into() }).unwrap();
+        h.write("tea").unwrap();
+        h.wait_writing(|w| w.stage.is_none());
+        h.app.dispatch(Action::UseDraft).unwrap();
+        assert_eq!(h.view().lines[0].text, "quick .claude-me");
+    }
+
+    #[test]
+    fn cancel_keeps_a_finished_draft_and_deleting_ends_the_writing() {
+        let h = start("一");
+        h.sign_in(&[".claude"]);
+        h.write("slow").unwrap();
+        h.wait_writing(|w| w.stage == Some(Stage::Listening));
+        assert!(h.write("tea").is_err() && h.app.dispatch(Action::UseDraft).is_err());
+        h.app.dispatch(Action::CancelWriting).unwrap();
+        h.wait_writing(|w| w.stage.is_none());
+        assert!(h.writing().is_some_and(|w| w.usable && w.error.is_none()));
+
+        h.write("slow").unwrap();
+        h.wait_writing(|w| w.stage == Some(Stage::Listening));
+        let id = h.view().id;
+        h.app.dispatch(Action::DeleteConversation { id }).unwrap();
+        let start = std::time::Instant::now();
+        while lock(&h.app.0.state).writing_for.is_some() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(lock(&h.app.0.state).writings.is_empty());
     }
 
     #[test]
