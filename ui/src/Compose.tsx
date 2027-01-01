@@ -4,6 +4,8 @@ import type { LineView } from "./bindings/LineView";
 import type { Playback } from "./bindings/Playback";
 import type { Snapshot } from "./bindings/Snapshot";
 import type { Send } from "./bridge";
+import { BreakInput, insertBreak } from "./BreakInput";
+import { BreakIcon } from "./Icons";
 import { SpeakerIcon } from "./Speaker";
 import { SpeakerCard } from "./SpeakerCard";
 import { useStrings } from "./strings";
@@ -187,21 +189,22 @@ function Line(p: LineProps) {
 }
 
 function LineEditor({ text, onSave, onCancel }: { text: string; onSave: (text: string) => void; onCancel: () => void }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
   const t = useStrings();
+  const [value, setValue] = useState(text);
+  const ref = useRef<HTMLTextAreaElement>(null);
   const cancelled = useRef(false);
   useEffect(() => {
     const input = ref.current;
     input?.focus();
-    input?.setSelectionRange(text.length, text.length);
-  }, [text]);
+    input?.setSelectionRange(input.value.length, input.value.length);
+  }, []);
   return (
-    <textarea
-      ref={ref}
+    <BreakInput
+      inputRef={ref}
       className="line-editor"
       aria-label={t.editLine}
-      defaultValue={text}
-      rows={1}
+      value={value}
+      onValue={setValue}
       onKeyDown={(e) => {
         // Enter also confirms a word in the Chinese input method; that one must not save.
         if (e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -213,13 +216,14 @@ function LineEditor({ text, onSave, onCancel }: { text: string; onSave: (text: s
           onCancel();
         }
       }}
-      onBlur={(e) => !cancelled.current && onSave(e.currentTarget.value)}
+      onBlur={() => !cancelled.current && onSave(value)}
     />
   );
 }
 
 function Composer({ snapshot, conversation, send }: { snapshot: Snapshot; conversation: ConversationView; send: Send }) {
   const t = useStrings();
+  const input = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState("");
   const { speakers, writingAs, lines, pending, unchecked, id } = conversation;
   const generating = snapshot.generating?.conversation === id ? snapshot.generating : null;
@@ -246,13 +250,14 @@ function Composer({ snapshot, conversation, send }: { snapshot: Snapshot; conver
             </button>
           ))}
         </div>
-        <textarea
+        <BreakInput
+          inputRef={input}
+          className="composer-input"
           autoFocus
           value={text}
-          rows={Math.min(6, text.split("\n").length)}
+          onValue={setText}
           placeholder={t.placeholder(speakers[writingAs].name)}
           aria-label={t.newLine}
-          onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Enter" && !e.shiftKey && !e.metaKey) {
@@ -261,6 +266,15 @@ function Composer({ snapshot, conversation, send }: { snapshot: Snapshot; conver
             }
           }}
         />
+        <button
+          className="icon"
+          aria-label={t.addBreak}
+          title={`${t.addBreak} ( / )`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => input.current && insertBreak(input.current)}
+        >
+          <BreakIcon />
+        </button>
         <button onClick={add} disabled={!text.trim()}>
           {t.add}
         </button>

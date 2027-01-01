@@ -15,6 +15,12 @@ export const PlusIcon = () => (
   </Icon>
 );
 
+export const BreakIcon = () => (
+  <Icon>
+    <path d="M12 5v14M8 12H2.5M5 9.5 2.5 12 5 14.5M16 12h5.5M19 9.5l2.5 2.5-2.5 2.5" />
+  </Icon>
+);
+
 export const SettingsIcon = () => (
   <Icon>
     <path d="M3 7h9M18 7h3M3 17h3M12 17h9" />
