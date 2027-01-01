@@ -152,6 +152,8 @@ impl Speak for Engine {
 }
 
 type Load = Box<dyn Fn(&Path) -> Result<Box<dyn Speak>> + Send + Sync>;
+/// Line ids with the second each one starts at.
+type Starts = Vec<(u32, f32)>;
 type Emit = Arc<dyn Fn(Event) + Send + Sync>;
 
 struct State {
@@ -169,7 +171,7 @@ struct State {
 #[derive(Default)]
 struct NowPlaying {
     voice: Option<String>,
-    starts: Vec<(u32, f32)>,
+    starts: Starts,
 }
 
 struct Shared {
@@ -532,7 +534,7 @@ impl Shared {
     }
 
     /// Join every finished line of the open conversation. Returns where each line starts.
-    fn mix(&self) -> Result<(Vec<f32>, Vec<(u32, f32)>)> {
+    fn mix(&self) -> Result<(Vec<f32>, Starts)> {
         let (keys, pause) = {
             let mut state = lock(&self.state);
             let Some(current) = state.current().cloned() else { return user("Chưa mở hội thoại nào") };
